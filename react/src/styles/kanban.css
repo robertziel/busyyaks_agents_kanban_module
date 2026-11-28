@@ -1037,6 +1037,78 @@
   display: flex;
   min-width: 0;
 }
+/* card 710: which key sends — the small square at the row's trailing edge (lib/sendKey.ts) and its menu */
+.ak-root .kb-sendkey {
+  position: relative;
+  margin-left: auto;
+  display: inline-flex;
+  flex: none;
+}
+.ak-root .kb-add-mic + .kb-sendkey {
+  margin-left: 0;
+}
+.ak-root .kb-sendkey-btn {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--ak-radius-ctl-sm);
+  color: var(--ak-ink-faint);
+  box-shadow: 0 0 0 0.5px var(--ak-line-strong);
+}
+.ak-root .kb-sendkey-btn:hover,
+.ak-root .kb-sendkey-btn[aria-expanded="true"],
+.ak-root .kb-sendkey-btn:focus-visible {
+  background: var(--ak-mat-fill);
+  color: var(--ak-ink);
+}
+.ak-root .kb-sendkey-btn:focus-visible {
+  outline: 2px solid var(--ak-accent);
+  outline-offset: 1px;
+}
+.ak-root .kb-sendkey-btn .ico {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.2;
+}
+.ak-root .kb-sendkey-menu {
+  position: fixed; /* top / bottom / right from SendKeyToggle's place() */
+  z-index: 20;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 32px));
+  background: var(--ak-panel);
+  border-radius: var(--ak-radius-band);
+  box-shadow:
+    var(--ak-menu-shadow, 0 10px 30px -8px rgba(0, 0, 0, 0.3)),
+    0 0 0 0.5px var(--ak-line-strong);
+  padding: 6px;
+  display: grid;
+  gap: 2px;
+}
+.ak-root .kb-sendkey-menu button {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0.4rem 0.5rem;
+  border-radius: var(--ak-radius-ctl-sm);
+  font-size: 13px;
+  color: var(--ak-ink);
+}
+.ak-root .kb-sendkey-menu button:hover,
+.ak-root .kb-sendkey-menu button:focus-visible {
+  background: var(--ak-mat-fill);
+}
+.ak-root .kb-sendkey-mark {
+  width: 1em;
+  flex: none;
+  color: var(--ak-accent);
+}
 .ak-root .kb-add-err {
   margin: 0;
   font-size: 12px;

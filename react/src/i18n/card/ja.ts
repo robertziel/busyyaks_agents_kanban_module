@@ -65,7 +65,7 @@ export const ja: Translation<typeof en, "ja"> = {
 
   "desc.title": "説明",
   "desc.placeholder": "Markdown: **太字**、`コード`、- リスト、- [ ] タスク、@名前",
-  "desc.hint": "Ctrl+Enter で保存 · Esc でキャンセル",
+  "desc.hint": "Esc でキャンセル",
   "desc.add": "詳しい説明を追加…",
 
   "btn.edit": "編集",
@@ -119,7 +119,6 @@ export const ja: Translation<typeof en, "ja"> = {
   "comment.postTitle": "コメントを投稿します。カードはそのままで、所有者に通知されます",
   "comment.post": "コメント",
   "comment.stopToSend": "送信するにはマイクを停止",
-  "comment.sendKey": "Ctrl+Enter",
   "comment.delivered": "最後のコメント · {delivered}",
 
   "side.label": "カードの操作",
@@ -326,4 +325,8 @@ export const ja: Translation<typeof en, "ja"> = {
   "shortcut.bookmarksMac": "すべてのタブをブックマークします (Chrome、macOS)",
   "shortcut.switchesWindows": "ウィンドウを切り替えます",
   "shortcut.closesWindow": "ウィンドウを閉じます",
+  "sendKey.enter": "Enter で送信 · Shift+Enter で改行",
+  "sendKey.mod": "{mod}+Enter で送信 · Enter で改行",
+  "sendKey.button": "送信キー：{now}",
+  "sendKey.menu": "送信に使うキー",
 };

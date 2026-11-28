@@ -37,7 +37,9 @@ import { KbIcon, type IconName } from "./KbIcon";
 import { MarkdownEditor, UploadChips, type DictateHandle } from "./MarkdownEditor";
 import { MicButton } from "./MicButton";
 import { useDictation } from "./useDictation";
-import { matchesCombo, type KeyCombo } from "../lib/shortcut";
+import { isMac, matchesCombo, type KeyCombo } from "../lib/shortcut";
+import { isSendKey, useSendKey } from "../lib/sendKey";
+import { SendKeyToggle, sendKeyLabel } from "./SendKeyToggle";
 import {
   approvedNext,
   approveLabel,
@@ -214,6 +216,8 @@ function CardDetail({
 }) {
   const { api, me, config, board: shape, cardTerminals, dictation } = useKanbanHost();
   const colLabel = (k: string) => labelOf(shape, k);
+  const [sendKey] = useSendKey();
+  const mac = isMac(navigator.platform);
   const gates = shape.rules.gates;
   const { data, error, loading, reload } = useFetch<CardData>(() => api.card(id), [id]);
   const [title, setTitle] = useState<string | null>(null);
@@ -869,7 +873,10 @@ function CardDetail({
                   <button type="button" className="btn small" onClick={() => setDesc(null)}>
                     {t("btn.cancel")}
                   </button>
-                  <span className="muted kb-hint">{t("desc.hint")}</span>
+                  <span className="muted kb-hint">
+                    {sendKeyLabel(sendKey, mac)} · {t("desc.hint")}
+                  </span>
+                  <SendKeyToggle />
                 </div>
               </form>
             ) : c.description?.trim() ? (
@@ -1006,9 +1013,13 @@ function CardDetail({
                             rows={3}
                             autoFocus
                             onCancel={() => setEditing(null)}
-                            onSubmit={() =>
-                              void run(() => api.commentUpdate(e.id, editing.body)).then((ok) => ok && setEditing(null))
-                            }
+                            onSubmit={() => {
+                              // the send key on an emptied comment saves nothing (as the new-comment box)
+                              if (editing.body.trim())
+                                void run(() => api.commentUpdate(e.id, editing.body)).then(
+                                  (ok) => ok && setEditing(null),
+                                );
+                            }}
                           />
                           <div className="kb-row">
                             <button className="btn primary small" disabled={busy}>
@@ -1017,6 +1028,7 @@ function CardDetail({
                             <button type="button" className="btn small" onClick={() => setEditing(null)}>
                               {t("btn.cancel")}
                             </button>
+                            <SendKeyToggle />
                           </div>
                         </form>
                       ) : (
@@ -1111,32 +1123,35 @@ function CardDetail({
                   }}
                   onDictatingChange={dictatingChanged}
                 />
-                {comment.trim() && (
-                  <div className="kb-row">
-                    <button
-                      className="btn primary small"
-                      disabled={busy || commentDictating}
-                      title={commentDictating ? t("dialog.stopDictationFirst") : t("comment.postTitle")}
-                    >
-                      {t("comment.post")}
-                    </button>
-                    {actions.map((a) => (
+                <div className="kb-row">
+                  {comment.trim() && (
+                    <>
                       <button
-                        key={a.key}
-                        type="button"
-                        className="btn small kb-comment-action"
+                        className="btn primary small"
                         disabled={busy || commentDictating}
-                        title={commentDictating ? t("dialog.stopDictationFirst") : a.title}
-                        onClick={() => void sendComment(comment, true, a.move)}
+                        title={commentDictating ? t("dialog.stopDictationFirst") : t("comment.postTitle")}
                       >
-                        {a.label}
+                        {t("comment.post")}
                       </button>
-                    ))}
-                    <span className="muted kb-hint">
-                      {commentDictating ? t("comment.stopToSend") : t("comment.sendKey")}
-                    </span>
-                  </div>
-                )}
+                      {actions.map((a) => (
+                        <button
+                          key={a.key}
+                          type="button"
+                          className="btn small kb-comment-action"
+                          disabled={busy || commentDictating}
+                          title={commentDictating ? t("dialog.stopDictationFirst") : a.title}
+                          onClick={() => void sendComment(comment, true, a.move)}
+                        >
+                          {a.label}
+                        </button>
+                      ))}
+                      <span className="muted kb-hint">
+                        {commentDictating ? t("comment.stopToSend") : sendKeyLabel(sendKey, mac)}
+                      </span>
+                    </>
+                  )}
+                  <SendKeyToggle />
+                </div>
               </div>
             </form>
             {delivered && (
@@ -1989,6 +2004,7 @@ function ChecklistView({
   const { api } = useKanbanHost();
   const [adding, setAdding] = useState<string | null>(null);
   const [edit, setEdit] = useState<{ id: number; body: string } | null>(null);
+  const [sendKey] = useSendKey();
   const [rename, setRename] = useState<string | null>(null);
   const done = cl.items.filter((i) => i.done).length;
   const pct = cl.items.length ? Math.round((done / cl.items.length) * 100) : 0;
@@ -2069,9 +2085,11 @@ function ChecklistView({
                   inline
                   autoFocus
                   onCancel={() => setEdit(null)}
-                  onSubmit={() =>
-                    void run(() => api.itemUpdate(i.id, { body: edit.body })).then((ok) => ok && setEdit(null))
-                  }
+                  onSubmit={() => {
+                    // the send key on an emptied item saves nothing (Delete removes one)
+                    if (edit.body.trim())
+                      void run(() => api.itemUpdate(i.id, { body: edit.body })).then((ok) => ok && setEdit(null));
+                  }}
                 />
                 <div className="kb-row">
                   <button className="btn primary small" disabled={busy}>
@@ -2093,6 +2111,7 @@ function ChecklistView({
                     confirm={t("checklist.deleteItem")}
                     onConfirm={() => void run(() => api.itemDelete(i.id))}
                   />
+                  <SendKeyToggle />
                 </div>
               </form>
             ) : (
@@ -2130,7 +2149,7 @@ function ChecklistView({
             aria-label={t("checklist.newLabel")}
             onChange={(e) => setAdding(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
+              if (isSendKey(e.nativeEvent, sendKey)) {
                 e.preventDefault();
                 add();
               } else if (e.key === "Escape") setAdding(null);
@@ -2143,6 +2162,7 @@ function ChecklistView({
             <button type="button" className="btn small" onClick={() => setAdding(null)}>
               {t("btn.cancel")}
             </button>
+            <SendKeyToggle />
           </div>
         </form>
       )}

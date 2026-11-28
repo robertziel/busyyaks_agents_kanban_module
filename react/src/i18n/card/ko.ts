@@ -65,7 +65,7 @@ export const ko: Translation<typeof en, "ko"> = {
 
   "desc.title": "설명",
   "desc.placeholder": "Markdown: **굵게**, `코드`, - 목록, - [ ] 작업, @이름",
-  "desc.hint": "Ctrl+Enter 저장 · Esc 취소",
+  "desc.hint": "Esc 취소",
   "desc.add": "자세한 설명 추가…",
 
   "btn.edit": "편집",
@@ -119,7 +119,6 @@ export const ko: Translation<typeof en, "ko"> = {
   "comment.postTitle": "댓글을 게시합니다. 카드는 그대로이며 소유자에게 알림이 갑니다",
   "comment.post": "댓글",
   "comment.stopToSend": "보내려면 마이크를 중지하십시오",
-  "comment.sendKey": "Ctrl+Enter",
   "comment.delivered": "마지막 댓글 · {delivered}",
 
   "side.label": "카드 작업",
@@ -325,4 +324,8 @@ export const ko: Translation<typeof en, "ko"> = {
   "shortcut.bookmarksMac": "모든 탭을 북마크합니다 (Chrome, macOS)",
   "shortcut.switchesWindows": "창을 전환합니다",
   "shortcut.closesWindow": "창을 닫습니다",
+  "sendKey.enter": "Enter로 보내기 · Shift+Enter로 줄 바꿈",
+  "sendKey.mod": "{mod}+Enter로 보내기 · Enter로 줄 바꿈",
+  "sendKey.button": "보내기 키: {now}",
+  "sendKey.menu": "보낼 때 쓰는 키",
 };

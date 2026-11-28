@@ -1618,7 +1618,9 @@ describe("cards glide to their new place", () => {
   it("prefers-reduced-motion: reduce → nothing moves", async () => {
     const media = vi
       .spyOn(window, "matchMedia")
-      .mockImplementation((q) => ({ matches: true, media: q }) as MediaQueryList);
+      // only the reduced-motion query matches: a stub matching every query would also make this a touch-only device,
+      // where the quick-add's Enter is a new line (lib/sendKey.ts)
+      .mockImplementation((q) => ({ matches: q === "(prefers-reduced-motion: reduce)", media: q }) as MediaQueryList);
     const { container, animate } = await moveByAgent();
     expect(media).toHaveBeenCalledWith("(prefers-reduced-motion: reduce)");
     expect(animate).not.toHaveBeenCalled();

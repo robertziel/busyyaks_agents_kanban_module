@@ -72,7 +72,7 @@ export const en = {
   // description
   "desc.title": "Description",
   "desc.placeholder": "Markdown: **bold**, `code`, - lists, - [ ] tasks, @name",
-  "desc.hint": "Ctrl+Enter save · Esc cancel",
+  "desc.hint": "Esc to cancel",
   "desc.add": "Add a more detailed description…",
 
   // shared buttons
@@ -129,7 +129,6 @@ export const en = {
   "comment.postTitle": "Post the comment; the card stays where it is and its owner is pinged",
   "comment.post": "Comment",
   "comment.stopToSend": "stop the mic to send",
-  "comment.sendKey": "Ctrl+Enter",
   "comment.delivered": "last comment · {delivered}",
 
   // the sidebar
@@ -353,4 +352,8 @@ export const en = {
   "shortcut.bookmarksMac": "bookmarks all tabs (Chrome, macOS)",
   "shortcut.switchesWindows": "switches windows",
   "shortcut.closesWindow": "closes the window",
+  "sendKey.enter": "Enter to send · Shift+Enter for a new line",
+  "sendKey.mod": "{mod}+Enter to send · Enter for a new line",
+  "sendKey.button": "Send key: {now}",
+  "sendKey.menu": "Which key sends",
 } as const;
