@@ -4,6 +4,7 @@
 // A revision counts as shown only once onChange settled: one that rejects (the refetch failed) leaves the last shown
 // revision as it was, so the next poll refetches again, and its error is the live state's ("refresh failed: …") —
 // never a board that silently keeps a card in its old column under a green live mark.
+import { t } from "../i18n/board";
 import { useEffect, useRef, useState } from "react";
 
 export type LiveState = { at: number | null; error: string | null };
@@ -44,7 +45,10 @@ export function useLiveRev(
             await change.current();
           } catch (e) {
             if (!stop)
-              setState((s) => ({ ...s, error: `refresh failed: ${e instanceof Error ? e.message : String(e)}` }));
+              setState((s) => ({
+                ...s,
+                error: t("live.refreshFailed", { message: e instanceof Error ? e.message : String(e) }),
+              }));
             return; // `last` stays: the next poll refetches
           }
           if (stop) return;

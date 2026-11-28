@@ -1,6 +1,8 @@
 // An agent's face: two eyes on a disc coloured by its agent TYPE. The eyes'
 // shape is picked from a hash of the name, so the same agent has the same eyes everywhere; its mood is shown by what the
 // eyes do (components/AgentFace.tsx + styles/kanban.css), nothing else is drawn. Pure: never random, never stored.
+import { t } from "../i18n/board";
+
 export const EYES = ["capsule", "round"] as const;
 
 export type Face = { eyes: (typeof EYES)[number] };
@@ -35,17 +37,13 @@ export const MOODS = [
 ] as const;
 export type Mood = (typeof MOODS)[number];
 
-export const MOOD_WORDS: Record<Mood, string> = {
-  sleeping: "sleeping",
-  idle: "idle",
-  working: "working",
-  thinking: "thinking",
-  tool: "running a tool",
-  writing: "writing",
-  subagents: "waiting for its subagents",
-  background: "waiting on its background work",
-  blocked: "waiting for you",
-};
+// each mood in words, read in the current locale when asked (a getter: nothing is looked up at import)
+export const MOOD_WORDS: Readonly<Record<Mood, string>> = Object.freeze(
+  Object.defineProperties(
+    {} as Record<Mood, string>,
+    Object.fromEntries(MOODS.map((m) => [m, { enumerable: true, get: () => t(`mood.${m}`) }])) as PropertyDescriptorMap,
+  ),
+);
 
 // The backdrop's hue is the agent TYPE's (every agent of a type shares it), hashed from the type key — the types are
 // the host's data, so none is named here. Two keys may land close on the wheel: a host theme sets --ak-face-type-<key>.
@@ -109,7 +107,7 @@ export function moodOf(live: { state: string; phase: string | null }): Mood | nu
 
 // What a screen reader and the tooltip say for a face: the name, its type, its mood in words
 export function faceLabel(name: string, type: string | null | undefined, mood: Mood | null | undefined): string {
-  return [name, type ? `${type} agent` : null, mood ? MOOD_WORDS[mood] : null]
+  return [name, type ? t("face.typeAgent", { type }) : null, mood ? MOOD_WORDS[mood] : null]
     .filter((b): b is string => !!b)
     .join(" · ");
 }

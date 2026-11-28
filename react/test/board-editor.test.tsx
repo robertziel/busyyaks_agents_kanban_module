@@ -694,7 +694,7 @@ describe("BoardEditor", () => {
     f.board = { ...legacyV2.board, ...f.shape };
     const dlg = await open(api(f));
     expect(
-      within(dlg).getByRole("group", { name: "Workflow graph: 13 columns, 12 arrows, 2 bundles, 1 notes" }),
+      within(dlg).getByRole("group", { name: "Workflow graph: 13 columns, 12 arrows, 2 bundles, 1 note" }),
     ).toBeInTheDocument();
     const note = within(dlg).getByRole("button", { name: "Transition Cancel: 11 of 13 columns → Backlog" });
     expect(note.tagName).toBe("text");

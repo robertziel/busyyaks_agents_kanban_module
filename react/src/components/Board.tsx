@@ -22,6 +22,7 @@ import {
   type ReactNode,
 } from "react";
 import { errMsg, type KanbanApi } from "../api";
+import { t, tx } from "../i18n/board";
 import { KanbanHostProvider, colLabel as labelOf, useFaceType, type KanbanHostValue } from "../host";
 import {
   dayGroups,
@@ -33,7 +34,7 @@ import {
   matches,
   ordered,
   ORDERS,
-  SHORTCUTS,
+  shortcuts,
   splitStale,
   type DueFilter,
   type Filter,
@@ -488,12 +489,12 @@ export function Board({
     }
   };
 
-  if (loading) return <Loading what="board" />;
+  if (loading) return <Loading what={t("board.what")} />;
   if (error && !data) {
     // a stored board the host no longer fits is refused loudly (422 with the reason): the way out is the template
     return (
       <div className="ak-root kb-board">
-        <ErrorState error={error} what="board" retry={() => void reload()} />
+        <ErrorState error={error} what={t("board.what")} retry={() => void reload()} />
         <p className="kb-be-recover">
           <button
             type="button"
@@ -505,7 +506,7 @@ export function Board({
               )
             }
           >
-            Reset this board to the template
+            {t("board.resetToTemplate")}
           </button>
           {err && <span className="err"> {err}</span>}
         </p>
@@ -522,7 +523,7 @@ export function Board({
   bm?.tasks.forEach((t) => bmByCol.set(t.column, [...(bmByCol.get(t.column) ?? []), t]));
   const total = cols.reduce((n, c) => n + c.cards.length, 0);
   const waiting = data.waiting; // the server counts: the waiting columns' cards + the flagged cards elsewhere
-  const waitingTitle = `cards waiting for you: ${data.waiting_columns.map(colLabel).join(" + ")} that can be approved now + cards with a question for you (needs_operator)`;
+  const waitingTitle = t("head.waitingTitle", { columns: data.waiting_columns.map(colLabel).join(" + ") });
   const filtering = isFiltering(filter);
   const viewOf = (cards: Card[]) => ordered(filtering ? cards.filter((c) => matches(c, filter, nowMs)) : cards, order);
   // What a list shows: its view, minus the cards folded behind "Load older" — never while filtering (a search finds
@@ -596,11 +597,11 @@ export function Board({
   };
 
   const dueOpts: { value: DueFilter; label: string }[] = [
-    { value: "", label: "Any due" },
-    { value: "overdue", label: "Overdue" },
-    { value: "soon", label: "Due in 24h" },
-    { value: "none", label: "No due date" },
-    { value: "done", label: "Complete" },
+    { value: "", label: t("filter.due.any") },
+    { value: "overdue", label: t("filter.due.overdue") },
+    { value: "soon", label: t("filter.due.soon") },
+    { value: "none", label: t("filter.due.none") },
+    { value: "done", label: t("filter.due.done") },
   ];
 
   return (
@@ -632,11 +633,9 @@ export function Board({
                   {c.label} <b>{c.cards.length}</b>
                 </span>
               ))}
-              <span className="kb-pill">
-                total <b>{total}</b>
-              </span>
+              <span className="kb-pill">{tx("head.total", { count: <b>{total}</b> })}</span>
               <span className={`kb-waiting${waiting === 0 ? " zero" : ""}`} title={waitingTitle}>
-                <b>{waiting}</b> waiting for you
+                {tx("head.waiting", { count: <b>{waiting}</b> })}
               </span>
               <HeldPills
                 held={data.held}
@@ -654,41 +653,41 @@ export function Board({
               ref={filterRef}
               type="search"
               className="kb-q"
-              placeholder="Filter cards  (f)"
-              aria-label="Filter cards"
+              placeholder={t("filter.placeholder")}
+              aria-label={t("filter.aria")}
               value={filter.text}
               onChange={(e) => setFilter({ ...filter, text: e.target.value })}
               onKeyDown={(e) => e.key === "Escape" && (e.currentTarget.blur(), setFilter({ ...filter, text: "" }))}
             />
             <Select
-              ariaLabel="Member"
+              ariaLabel={t("filter.member")}
               options={[
-                { value: "", label: "Any member" },
-                { value: me, label: "Me (q)" },
-                { value: "-", label: "Unassigned" },
+                { value: "", label: t("filter.member.any") },
+                { value: me, label: t("filter.member.me") },
+                { value: "-", label: t("filter.member.none") },
                 ...members.filter((m) => m !== me).map((m) => ({ value: m, label: m })),
               ]}
               value={filter.member}
               onChange={(v) => setFilter({ ...filter, member: v })}
             />
             <Select
-              ariaLabel="Due"
+              ariaLabel={t("filter.due")}
               options={dueOpts}
               value={filter.due}
               onChange={(v) => setFilter({ ...filter, due: v as DueFilter })}
             />
             <Select
-              ariaLabel="Order"
+              ariaLabel={t("filter.order")}
               options={[
-                { value: "updated", label: "Last modified" },
-                { value: "position", label: "List order" },
-                { value: "due", label: "By due date" },
+                { value: "updated", label: t("filter.order.updated") },
+                { value: "position", label: t("filter.order.position") },
+                { value: "due", label: t("filter.order.due") },
               ]}
               value={order}
               onChange={(v) => setOrder(v as Order)}
             />
             {data.labels.length > 0 && (
-              <div className="kb-flabels" role="group" aria-label="Filter by label">
+              <div className="kb-flabels" role="group" aria-label={t("filter.labels")}>
                 {data.labels.map((l) => (
                   <button
                     type="button"
@@ -713,7 +712,7 @@ export function Board({
               <span className="kb-fcount">
                 <b>{shownTotal}</b>/{total}
                 <button type="button" className="linklike" onClick={() => setFilter(EMPTY_FILTER)}>
-                  clear
+                  {t("filter.clear")}
                 </button>
               </span>
             )}
@@ -721,22 +720,22 @@ export function Board({
           <div className="kb-tools">
             <span
               className={`kb-live${live.error ? " bad" : ""}`}
-              title={live.error ? `live updates failing: ${live.error}` : "live: polls every 3 s, refreshes on change"}
+              title={live.error ? t("head.liveFailing", { error: live.error }) : t("head.liveTitle")}
             >
-              <i /> {live.error ? "live · error" : "live"}
+              <i /> {live.error ? t("head.liveError") : t("head.live")}
             </span>
             {agentsLive.error && (
               <span
                 className="kb-live bad kb-agents-err"
                 role="status"
-                title={`agent status failing: ${agentsLive.error}`}
+                title={t("head.agentsFailing", { error: agentsLive.error })}
               >
-                <i /> agents · {agentsLive.error.slice(0, 80)}
+                <i /> {t("head.agentsError", { error: agentsLive.error.slice(0, 80) })}
               </span>
             )}
             {presence.error && (
-              <span className="kb-live bad" title={`who is at work on each card: ${presence.error}`}>
-                <i /> agents at work · error
+              <span className="kb-live bad" title={t("head.presenceFailing", { error: presence.error })}>
+                <i /> {t("head.presenceError")}
               </span>
             )}
             <button
@@ -745,7 +744,7 @@ export function Board({
               aria-pressed={showArchived}
               onClick={() => onView({ archived: !showArchived })}
             >
-              Archived{data.archived ? ` · ${data.archived.length}` : ""}
+              {data.archived ? t("head.archivedN", { n: data.archived.length }) : t("head.archived")}
             </button>
             {api.hold && (
               <button
@@ -753,30 +752,26 @@ export function Board({
                 className="btn small kb-hold-btn"
                 aria-pressed={showOnHold}
                 onClick={() => onView({ onHold: !showOnHold, card: null, panel: null })}
-                title={
-                  showOnHold
-                    ? "Back to the board's cards"
-                    : "The cards on hold: parked where they sit, out of the flow, hidden from every agent"
-                }
+                title={showOnHold ? t("head.holdBack") : t("head.holdTitle")}
               >
                 <KbIcon name="pause" />
-                On hold · {data.on_hold_count ?? 0}
+                {t("head.onHold", { n: data.on_hold_count ?? 0 })}
               </button>
             )}
             <button
               type="button"
               className="btn small kb-wf-btn"
               onClick={() => setWorkflowOpen(true)}
-              title={`Workflow: ${board.columns.length} columns · ${board.transitions.length} transitions — this project's board: its columns (with their types) and the named transitions a card may take`}
+              title={t("head.workflowTitle", { columns: board.columns.length, transitions: board.transitions.length })}
             >
               <WorkflowMini shape={board} />
-              Workflow
+              {t("head.workflow")}
             </button>
             <button
               type="button"
               className="btn small kb-help"
-              aria-label="Keyboard shortcuts"
-              title="Keyboard shortcuts (?)"
+              aria-label={t("help.title")}
+              title={t("help.button")}
               onClick={() => setHelp(true)}
             >
               ?
@@ -795,8 +790,8 @@ export function Board({
             <i className={`dot ${data.lead.error ? "bad" : "warn"}`} />
             <span>
               {data.lead.error
-                ? `${data.lead.label} session unknown: ${data.lead.error}`
-                : `no lead: press ${buttonText(data.lead)} — ownerless cards wait for it`}
+                ? t("lead.unknown", { lead: data.lead.label, error: data.lead.error })
+                : t("lead.none", { button: buttonText(data.lead) })}
               {data.lead.ended && ` · ${leadEnded(data.lead.ended)}`}
             </span>
           </div>
@@ -804,14 +799,14 @@ export function Board({
         {data.launcher_error && (
           <div className="flash bad">
             <i className="dot bad" />
-            <span>Launcher down: {data.launcher_error} · tmux sessions missing from assignee suggestions</span>
+            <span>{t("head.launcherDown", { error: data.launcher_error })}</span>
           </div>
         )}
         {bm && bm.errors.length > 0 && (
           <div className="flash bad">
             <i className="dot bad" />
             <span>
-              Backlog.md: {bm.errors.slice(0, 5).join(" · ")}
+              {t("head.backlogErrors", { errors: bm.errors.slice(0, 5).join(" · ") })}
               {bm.errors.length > 5 && ` · +${bm.errors.length - 5}`}
             </span>
           </div>
@@ -820,16 +815,13 @@ export function Board({
         {showOnHold && (
           <div className="flash warn kb-hold-view" role="status">
             <i className="dot warn" />
-            <span>
-              On hold · {data.on_hold_count ?? 0} — out of the flow and hidden from every agent; only you move them.
-              Open a card → Release hold puts it back on the board.
-            </span>
+            <span>{t("head.holdView", { n: data.on_hold_count ?? 0 })}</span>
           </div>
         )}
         {showArchived && data.archived && (
           <section className="card kb-archived">
-            <h2>Archived · {data.archived.length}</h2>
-            {data.archived.length === 0 && <p className="muted">0 archived</p>}
+            <h2>{t("head.archivedN", { n: data.archived.length })}</h2>
+            {data.archived.length === 0 && <p className="muted">{t("archived.none")}</p>}
             {data.archived.map((c) => (
               <div className="kb-arow" key={c.id}>
                 <button type="button" className="linklike" onClick={() => openCard(c.id)}>
@@ -843,7 +835,7 @@ export function Board({
                   disabled={busy === c.id}
                   onClick={() => void act(c.id, () => api.archive(c.id, false))}
                 >
-                  Restore
+                  {t("archived.restore")}
                 </button>
               </div>
             ))}
@@ -856,8 +848,8 @@ export function Board({
           <button
             type="button"
             className={`kb-step kb-step-l${room.left && !drag ? " on" : ""}`}
-            aria-label="Scroll the lists left"
-            title="Scroll left"
+            aria-label={t("scroll.leftAria")}
+            title={t("scroll.left")}
             tabIndex={room.left && !drag ? 0 : -1}
             ref={stepL}
             onClick={() => step("left")}
@@ -867,8 +859,8 @@ export function Board({
           <button
             type="button"
             className={`kb-step kb-step-r${room.right && !drag ? " on" : ""}`}
-            aria-label="Scroll the lists right"
-            title="Scroll right"
+            aria-label={t("scroll.rightAria")}
+            title={t("scroll.right")}
             tabIndex={room.right && !drag ? 0 : -1}
             ref={stepR}
             onClick={() => step("right")}
@@ -889,7 +881,7 @@ export function Board({
                     key={col.column}
                     className={`kb-col collapsed kb-c-${col.column}${over && over.col === col.column ? " over" : ""}`}
                     data-col={col.column}
-                    aria-label={`${col.label} (collapsed)`}
+                    aria-label={t("list.collapsed", { column: col.label })}
                     onDragOver={onDragOverCollapsed(col.column)}
                     onDragLeave={(e) => {
                       if (!e.currentTarget.contains(e.relatedTarget as Node | null))
@@ -901,7 +893,7 @@ export function Board({
                       type="button"
                       className="kb-expand"
                       onClick={() => toggleCollapse(col.column)}
-                      title={`Expand ${col.label}`}
+                      title={t("list.expand", { column: col.label })}
                     >
                       <i />
                       <span>{col.label}</span>
@@ -927,7 +919,7 @@ export function Board({
                     <button
                       type="button"
                       className="kb-menu-btn"
-                      aria-label={`${col.label} list menu`}
+                      aria-label={t("list.menu", { column: col.label })}
                       aria-expanded={menuCol === col.column}
                       onClick={() => setMenuCol(menuCol === col.column ? null : col.column)}
                     >
@@ -937,10 +929,10 @@ export function Board({
                       <ListMenu
                         onClose={() => setMenuCol(null)}
                         stats={[
-                          [col.cards.length, "cards"],
-                          [overdue, "overdue"],
-                          [soon, "due 24h"],
-                          [col.cards.filter((c) => !c.assignee).length, "unassigned"],
+                          [col.cards.length, t("menu.cards")],
+                          [overdue, t("menu.overdue")],
+                          [soon, t("menu.soon")],
+                          [col.cards.filter((c) => !c.assignee).length, t("menu.unassigned")],
                         ]}
                         onAdd={() => {
                           setMenuCol(null);
@@ -1014,27 +1006,27 @@ export function Board({
                           type="button"
                           className="btn small"
                           onClick={() => setUnfolded((u) => [...u, col.column])}
-                          title={`Cards not updated for ${col.hide_after_hours} h`}
+                          title={t("list.olderTitle", { hours: col.hide_after_hours })}
                         >
-                          Load older · {older.length}
+                          {t("list.older", { n: older.length })}
                         </button>
                       </li>
                     )}
-                    {(bmByCol.get(col.column) ?? []).map((t) => (
-                      <li key={`bm:${t.id}`} className="kb-card ro" title={`${t.file} — edit with the backlog CLI`}>
-                        <span className="kb-title">{t.title}</span>
+                    {(bmByCol.get(col.column) ?? []).map((bt) => (
+                      <li key={`bm:${bt.id}`} className="kb-card ro" title={t("backlog.taskTitle", { file: bt.file })}>
+                        <span className="kb-title">{bt.title}</span>
                         <div className="kb-badges">
-                          <span className="tag bmd">{t.id}</span>
-                          {t.draft && <span className="tag">draft</span>}
-                          {t.priority && <span className={`kb-prio p-${t.priority}`}>{t.priority}</span>}
-                          {(t.labels ?? []).map((l) => (
+                          <span className="tag bmd">{bt.id}</span>
+                          {bt.draft && <span className="tag">{t("backlog.draft")}</span>}
+                          {bt.priority && <span className={`kb-prio p-${bt.priority}`}>{bt.priority}</span>}
+                          {(bt.labels ?? []).map((l) => (
                             <span className="tag" key={l}>
                               {l}
                             </span>
                           ))}
-                          <span>{t.status}</span>
+                          <span>{bt.status}</span>
                           <span className="spacer" />
-                          {(Array.isArray(t.assignee) ? t.assignee : t.assignee ? [t.assignee] : [])
+                          {(Array.isArray(bt.assignee) ? bt.assignee : bt.assignee ? [bt.assignee] : [])
                             .slice(0, 2)
                             .map((a) => (
                               <Avatar
@@ -1072,10 +1064,10 @@ export function Board({
 
         {bm && (bmByCol.get(null) ?? []).length > 0 && (
           <section className="card">
-            <h2>Backlog.md · no column · {bmByCol.get(null)!.length}</h2>
-            {bmByCol.get(null)!.map((t) => (
-              <div className="kb-arow" key={t.id}>
-                <span className="tag bmd">{t.id}</span> {t.title} <span className="muted">{t.status}</span>
+            <h2>{t("backlog.noColumn", { n: bmByCol.get(null)!.length })}</h2>
+            {bmByCol.get(null)!.map((bt) => (
+              <div className="kb-arow" key={bt.id}>
+                <span className="tag bmd">{bt.id}</span> {bt.title} <span className="muted">{bt.status}</span>
               </div>
             ))}
           </section>
@@ -1178,7 +1170,13 @@ function CardItem({
         tabIndex={0}
         data-id={c.id}
         data-col={c.column}
-        aria-label={`${c.title} — #${c.id}${c.waiting ? " — needs you" : working ? ` — its agent is ${workingWords(working)}` : ""}`}
+        aria-label={
+          c.waiting
+            ? t("card.ariaNeedsYou", { title: c.title, id: c.id })
+            : working
+              ? t("card.ariaWorking", { title: c.title, id: c.id, what: workingWords(working) })
+              : t("card.aria", { title: c.title, id: c.id })
+        }
         onDragStart={onDragStart}
         onDragEnd={onDragEnd}
         onMouseEnter={() => onHover(true)}
@@ -1197,7 +1195,7 @@ function CardItem({
             type="button"
             tabIndex={-1}
             className={`kb-strips${names ? " names" : ""}`}
-            title={names ? "hide label names" : c.labels.join(", ")}
+            title={names ? t("card.hideLabelNames") : c.labels.join(", ")}
             onClick={onToggleNames}
           >
             {c.labels.map((l) => (
@@ -1210,82 +1208,96 @@ function CardItem({
         <span className="kb-title">{c.title}</span>
         <div className="kb-badges">
           {c.waiting && (
-            <span className="kb-needsyou" title="waits for you now: counted in “waiting for you”">
-              needs you
+            <span className="kb-needsyou" title={t("card.needsYouTitle")}>
+              {t("live.needsYou")}
             </span>
           )}
           {c.needs_operator && (
             <span
               className="kb-asked"
-              title={`needs the operator — question from ${c.asked_by ?? "?"}: ${(c.question ?? "").slice(0, 300)}`}
+              title={t("card.askedTitle", { by: c.asked_by ?? "?", question: (c.question ?? "").slice(0, 300) })}
             >
               ?{" "}
               {c.dialog
-                ? `dialog on ${c.dialog.session}`
+                ? t("card.dialogOn", { session: c.dialog.session })
                 : c.question_options?.length
-                  ? `${c.question_options.length} choices`
-                  : "question"}
+                  ? t("card.choices", { n: c.question_options.length })
+                  : t("card.question")}
             </span>
           )}
           {c.blocked && (
             <span
               className="kb-extblocked"
-              title={`blocked (external) by ${c.blocked.by ?? "?"}: ${c.blocked.reason ?? ""}${c.blocked.url ? ` — ${c.blocked.url}` : ""}`}
+              title={
+                c.blocked.url
+                  ? t("card.blockedTitleUrl", {
+                      by: c.blocked.by ?? "?",
+                      reason: c.blocked.reason ?? "",
+                      url: c.blocked.url,
+                    })
+                  : t("card.blockedTitle", { by: c.blocked.by ?? "?", reason: c.blocked.reason ?? "" })
+              }
             >
-              ⛔ blocked: {(c.blocked.reason ?? "").slice(0, 60)}
+              {t("card.blocked", { reason: (c.blocked.reason ?? "").slice(0, 60) })}
             </span>
           )}
           {c.gate_hold && (
-            <span className="kb-held" title={`waiting for CI, not for you: ${c.gate_hold}`}>
+            <span className="kb-held" title={t("card.ciTitle", { why: c.gate_hold })}>
               ⏳ {c.gate_hold.slice(0, 60)}
             </span>
           )}
           {c.progress_stale && (
-            <span className="kb-stale" title={`waiting for you: ${c.progress_stale} — the progress watch`}>
+            <span className="kb-stale" title={t("card.staleTitle", { why: c.progress_stale })}>
               ⌛ {c.progress_stale.slice(0, 60)}
             </span>
           )}
           {c.waiting_for_worker &&
             (c.waiting_for_worker.stale ? (
-              <span className="kb-stale" title={`waiting for you: ${c.waiting_for_worker.stale} — the lead was told`}>
+              <span className="kb-stale" title={t("card.workerStaleTitle", { why: c.waiting_for_worker.stale })}>
                 ⌛ {c.waiting_for_worker.stale.slice(0, 60)}
               </span>
             ) : (
               <span
                 className="kb-held kb-workerless"
-                title={`no worker on it${c.waiting_for_worker.since ? ` since ${c.waiting_for_worker.since}` : ""}: the lead hands it to one`}
+                title={
+                  c.waiting_for_worker.since
+                    ? t("card.workerlessSince", { since: c.waiting_for_worker.since })
+                    : t("card.workerless")
+                }
               >
-                waiting for a worker
+                {t("card.waitingForWorker")}
               </span>
             ))}
           {c.review_round != null && reviewCols.includes(c.column) && (
             <span
               className="kb-round"
-              title={`review round ${c.review_round}${maxRounds ? ` of ${maxRounds}` : ""} in this column`}
+              title={
+                maxRounds
+                  ? t("card.roundOfTitle", { round: c.review_round, max: maxRounds })
+                  : t("card.roundTitle", { round: c.review_round })
+              }
             >
-              round {c.review_round}
-              {maxRounds ? `/${maxRounds}` : ""}
+              {maxRounds
+                ? t("card.roundOf", { round: c.review_round, max: maxRounds })
+                : t("card.round", { round: c.review_round })}
             </span>
           )}
           {noListener(c, listened) && (
-            <span
-              className="kb-nolisten"
-              title={`${c.assignee} is assigned but no tmux session owns this card — comments reach nobody. Set the owner session in the card.`}
-            >
-              no listener
+            <span className="kb-nolisten" title={t("card.noListenerTitle", { assignee: c.assignee ?? "" })}>
+              {t("card.noListener")}
             </span>
           )}
           {c.blocked_by.length > 0 && (
-            <span className="kb-blocked" title={`waits for card #${c.blocked_by.join(", #")} — not done yet`}>
-              ⧗ waits for #{c.blocked_by.join(", #")}
+            <span className="kb-blocked" title={t("card.waitsForTitle", { cards: c.blocked_by.join(", #") })}>
+              {t("card.waitsFor", { cards: c.blocked_by.join(", #") })}
             </span>
           )}
           {c.approved && (
             <span
               className="kb-approved"
-              title={`approved by ${c.approved_by ?? "?"} — its agent moves it on${c.carried_on ? ": not waiting for you" : ""}`}
+              title={t(c.carried_on ? "card.approvedCarriedTitle" : "card.approvedTitle", { by: c.approved_by ?? "?" })}
             >
-              ✓ {c.carried_on ? carriedOnText(c, c.carried_on) : "approved"}
+              ✓ {c.carried_on ? carriedOnText(c, c.carried_on) : t("card.approved")}
             </span>
           )}
           {queue && (
@@ -1298,73 +1310,76 @@ function CardItem({
               className={`kb-owner${live && !live.includes(c.owner_session) ? " gone" : ""}`}
               title={
                 live && !live.includes(c.owner_session)
-                  ? `owner session ${c.owner_session} is gone — the watchdog releases the card`
-                  : `owner session ${c.owner_session}: comments are typed into it`
+                  ? t("card.ownerGoneTitle", { session: c.owner_session })
+                  : t("card.ownerTitle", { session: c.owner_session })
               }
             >
               ⌁ {c.owner_session}
-              {live && !live.includes(c.owner_session) ? " · gone" : ""}
+              {live && !live.includes(c.owner_session) ? ` · ${t("card.ownerGone")}` : ""}
               {links?.[c.owner_session]?.claude_url && (
                 <a
                   className="kb-owner-claude"
                   href={links[c.owner_session]!.claude_url!}
                   target="_blank"
                   rel="noopener"
-                  title={`Open ${c.owner_session} in Claude (Remote Control)`}
+                  title={t("agentLinks.openClaude", { session: c.owner_session })}
                   onClick={(e) => e.stopPropagation()}
                   onMouseDown={(e) => e.stopPropagation()}
                 >
-                  Claude ↗
+                  {t("agentLinks.claude")}
                 </a>
               )}
               {links?.[c.owner_session]?.model && (
-                <span className="kb-owner-model" title={`model running ${c.owner_session}`}>
+                <span className="kb-owner-model" title={t("agentLinks.model", { session: c.owner_session })}>
                   {links[c.owner_session]!.model}
                 </span>
               )}
             </span>
           )}
           {c.owner_session && links?.[c.owner_session]?.model && (
-            <span className="kb-owner-model" title={`model running ${c.owner_session}`}>
+            <span className="kb-owner-model" title={t("agentLinks.model", { session: c.owner_session })}>
               {links[c.owner_session]!.model}
             </span>
           )}
           {c.due && (
-            <span className={`kb-due d-${ds}`} title={`due ${isoAt(c.due)}${c.due_done ? " · complete" : ""}`}>
+            <span
+              className={`kb-due d-${ds}`}
+              title={t(c.due_done ? "card.dueDone" : "card.due", { at: isoAt(c.due) })}
+            >
               <KbIcon name="clock" />
               {dueLabel(c.due, nowMs)}
             </span>
           )}
           {c.has_description && (
-            <span title="has a description">
+            <span title={t("card.hasDescription")}>
               <KbIcon name="desc" />
             </span>
           )}
           {c.comments > 0 && (
-            <span title={`${c.comments} comments`}>
+            <span title={t("card.comments", { n: c.comments })}>
               <KbIcon name="comment" />
               {c.comments}
             </span>
           )}
           {c.attachments > 0 && (
-            <span className="kb-att-badge" title={`${c.attachments} attachment${c.attachments === 1 ? "" : "s"}`}>
+            <span className="kb-att-badge" title={t("card.attachments", { n: c.attachments })}>
               <KbIcon name="clip" />
               {c.attachments}
             </span>
           )}
           {c.checklist_total > 0 && (
-            <span className={full ? "kb-cl full" : "kb-cl"} title="checklist items done">
+            <span className={full ? "kb-cl full" : "kb-cl"} title={t("card.checklist")}>
               <KbIcon name="check" />
               {c.checklist_done}/{c.checklist_total}
             </span>
           )}
           {c.priority && <span className={`kb-prio p-${c.priority}`}>{c.priority}</span>}
-          <span className="mono kb-id" title={`updated ${isoAt(c.updated)}`}>
+          <span className="mono kb-id" title={t("card.updated", { at: isoAt(c.updated) })}>
             #{c.id}
           </span>
           <span className="spacer" />
           <span className="kb-who">
-            <HereNow present={others} agents={agents} label={`at work on card #${c.id} now`} />
+            <HereNow present={others} agents={agents} label={t("faces.atWork", { card: c.id })} />
             {status && (
               <span className={`kb-owner-status t-${status.tone}`} title={status.title}>
                 {status.text}
@@ -1416,10 +1431,10 @@ function ListMenu({
         ))}
       </dl>
       <button type="button" role="menuitem" onClick={onAdd}>
-        Add card <kbd>n</kbd>
+        {tx("menu.add", { key: <kbd>n</kbd> })}
       </button>
       <button type="button" role="menuitem" onClick={onCollapse}>
-        Collapse list
+        {t("menu.collapse")}
       </button>
     </div>
   );
@@ -1445,7 +1460,7 @@ function ShortcutsOverlay({ onClose, dictation }: { onClose: () => void; dictati
     <dialog
       ref={ref}
       className="kb-dialog kb-help"
-      aria-label="Keyboard shortcuts"
+      aria-label={t("help.title")}
       onClick={(e) => e.target === ref.current && onClose()}
       onKeyDown={(e) => {
         e.stopPropagation();
@@ -1453,14 +1468,14 @@ function ShortcutsOverlay({ onClose, dictation }: { onClose: () => void; dictati
       }}
     >
       <header className="kb-dhead">
-        <h3>Keyboard shortcuts</h3>
+        <h3>{t("help.title")}</h3>
         <span className="spacer" />
-        <button type="button" className="btn small" onClick={onClose} aria-label="Close">
+        <button type="button" className="btn small" onClick={onClose} aria-label={t("help.close")}>
           ✕
         </button>
       </header>
       <dl className="kb-keys-list">
-        {SHORTCUTS.map(([k, d]) => (
+        {shortcuts().map(([k, d]) => (
           <div key={k}>
             <dt>
               {k.split(" · ").map((x) => (
@@ -1472,12 +1487,23 @@ function ShortcutsOverlay({ onClose, dictation }: { onClose: () => void; dictati
         ))}
       </dl>
       <p className="muted kb-help-foot">
-        Editors: <kbd>Ctrl</kbd>+<kbd>B</kbd> <kbd>I</kbd> <kbd>E</kbd> <kbd>K</kbd> format · <kbd>Ctrl</kbd>+
-        <kbd>Enter</kbd> save · <kbd>Esc</kbd> cancel
+        {tx("help.editors", {
+          format: (
+            <>
+              <kbd>Ctrl</kbd>+<kbd>B</kbd> <kbd>I</kbd> <kbd>E</kbd> <kbd>K</kbd>
+            </>
+          ),
+          save: (
+            <>
+              <kbd>Ctrl</kbd>+<kbd>Enter</kbd>
+            </>
+          ),
+          cancel: <kbd>Esc</kbd>,
+        })}
         {dictation ? (
           <>
-            {" "}
-            · hold <kbd>{comboLabel(dictation, isMac(navigator.platform))}</kbd> to dictate a comment (open card)
+            {" · "}
+            {tx("help.dictate", { key: <kbd>{comboLabel(dictation, isMac(navigator.platform))}</kbd> })}
           </>
         ) : null}
       </p>
@@ -1558,7 +1584,7 @@ function QuickAdd({ api, slug, column, colLabel, open, setOpen, onAdded, onError
     return (
       <div className="kb-add">
         <button type="button" className="kb-add-btn" onClick={() => setOpen(true)}>
-          + Add a card
+          {t("add.open")}
         </button>
       </div>
     );
@@ -1570,8 +1596,8 @@ function QuickAdd({ api, slug, column, colLabel, open, setOpen, onAdded, onError
         required
         readOnly={dictating}
         className="kb-add-text"
-        placeholder="Card title — paste a whole task; the first line becomes the title"
-        aria-label={`New card title in ${colLabel}`}
+        placeholder={t("add.placeholder")}
+        aria-label={t("add.aria", { column: colLabel })}
         value={title}
         onChange={(e) => {
           setTitle(e.target.value);
@@ -1589,7 +1615,7 @@ function QuickAdd({ api, slug, column, colLabel, open, setOpen, onAdded, onError
         const c = splitCard(title);
         return c.description && !dictating ? (
           <p className="kb-add-split" aria-live="polite">
-            <b>{c.title}</b> <span>+ description · {c.description.length} chars</span>
+            <b>{c.title}</b> <span>{t("add.split", { n: c.description.length })}</span>
           </p>
         ) : null;
       })()}
@@ -1600,10 +1626,10 @@ function QuickAdd({ api, slug, column, colLabel, open, setOpen, onAdded, onError
       )}
       <div className="kb-add-row">
         <button className="btn primary small" disabled={busy || dictating}>
-          Add
+          {t("add.submit")}
         </button>
         <button type="button" className="btn small" onClick={cancel}>
-          Cancel
+          {t("add.cancel")}
         </button>
         {dictation && (
           <span className="kb-add-mic">
@@ -1638,35 +1664,23 @@ function HeldPills({
   return (
     <>
       {workerless > 0 && (
-        <span
-          className="kb-held kb-workerless"
-          title="cards with no worker: the lead gives each to an idle worker or starts one — not counted"
-        >
-          <b>{workerless}</b> waiting for a worker
+        <span className="kb-held kb-workerless" title={t("held.workerlessTitle")}>
+          {tx("held.workerless", { count: <b>{workerless}</b> })}
         </span>
       )}
       {approved > 0 && (
-        <span
-          className="kb-held kb-carried"
-          title="gate cards you approved that their agent carries on (merging, deploying): not counted"
-        >
-          <b>{approved}</b> approved · agent on it
+        <span className="kb-held kb-carried" title={t("held.approvedTitle")}>
+          {tx("held.approved", { count: <b>{approved}</b> })}
         </span>
       )}
       {held > 0 && (
-        <span
-          className="kb-held"
-          title="gate cards whose Approve would not pass now (CI pending, red or unread; new commits): not counted"
-        >
-          <b>{held}</b> waiting for CI
+        <span className="kb-held" title={t("held.ciTitle")}>
+          {tx("held.ci", { count: <b>{held}</b> })}
         </span>
       )}
       {external > 0 && (
-        <span
-          className="kb-held kb-external"
-          title="cards blocked on something outside the board (another card, CI, a third party): not counted"
-        >
-          <b>{external}</b> blocked externally
+        <span className="kb-held kb-external" title={t("held.externalTitle")}>
+          {tx("held.external", { count: <b>{external}</b> })}
         </span>
       )}
     </>
@@ -1702,7 +1716,7 @@ function FoldedSummary({
   return (
     <div className="kb-sum folded">
       <span className={`kb-waiting${waiting === 0 ? " zero" : ""}`} title={waitingTitle}>
-        <b>{waiting}</b> waiting for you
+        {tx("head.waiting", { count: <b>{waiting}</b> })}
       </span>
       <HeldPills held={held} external={external} approved={approved} workerless={workerless} />
       {showEmpty
@@ -1735,16 +1749,14 @@ function FoldedSummary({
           className="kb-pill kb-fold"
           aria-expanded={showEmpty}
           title={
-            showEmpty ? "Fold the empty columns" : `Show the empty columns: ${empty.map((c) => c.label).join(", ")}`
+            showEmpty ? t("fold.hideTitle") : t("fold.showTitle", { columns: empty.map((c) => c.label).join(", ") })
           }
           onClick={() => onShowEmpty(!showEmpty)}
         >
-          {showEmpty ? "fold empty" : `+${empty.length} empty`}
+          {showEmpty ? t("fold.hide") : t("fold.show", { n: empty.length })}
         </button>
       )}
-      <span className="kb-pill">
-        total <b>{total}</b>
-      </span>
+      <span className="kb-pill">{tx("head.total", { count: <b>{total}</b> })}</span>
     </div>
   );
 }

@@ -11,6 +11,7 @@
 // prefers-color-scheme dark set): it takes the values the host resolves on <html> instead (lib/theme.ts), so a host
 // theme on :root (busyyaks' skins) applies; a host with no tokens there keeps the defaults.
 import { useEffect, useRef, useState } from "react";
+import { t, tx } from "../i18n/board";
 import { isoAt } from "../lib/format";
 import { unseenFailures } from "../lib/launch";
 import { akTokens } from "../lib/theme";
@@ -87,16 +88,8 @@ export function LaunchFailureAlert({
     <dialog ref={ref} className="ak-root ak-alert" role="alertdialog" aria-labelledby="ak-alert-title">
       <h2 id="ak-alert-title">
         {[
-          shown.length === 1
-            ? "A session did not start"
-            : shown.length > 1
-              ? `${shown.length} sessions did not start`
-              : null,
-          leads.length === 1
-            ? "A board lost its lead"
-            : leads.length > 1
-              ? `${leads.length} boards lost their lead`
-              : null,
+          shown.length > 0 ? t("alert.notStarted", { n: shown.length }) : null,
+          leads.length > 0 ? t("alert.lostLead", { n: leads.length }) : null,
         ]
           .filter(Boolean)
           .join(" · ")}
@@ -107,13 +100,15 @@ export function LaunchFailureAlert({
             <div className="ak-alert-head">
               <code>{l.session}</code>
               <span className="muted">
-                {projectHref ? <a href={projectHref(l.project)}>{l.project}</a> : l.project} · {l.type}
-                {l.launcher ? ` · ${l.launcher}` : ""} · ended {isoAt(l.ended)}
+                {tx(l.launcher ? "alert.leadHeadLauncher" : "alert.leadHead", {
+                  project: projectHref ? <a href={projectHref(l.project)}>{l.project}</a> : l.project,
+                  type: l.type,
+                  launcher: l.launcher ?? "",
+                  at: isoAt(l.ended),
+                })}
               </span>
             </div>
-            <pre className="ak-alert-reason">
-              {l.reason} — no {l.type} runs: press Launch on the board (nothing relaunches it)
-            </pre>
+            <pre className="ak-alert-reason">{t("alert.leadReason", { reason: l.reason, type: l.type })}</pre>
           </li>
         ))}
         {shown.map((f) => (
@@ -121,8 +116,13 @@ export function LaunchFailureAlert({
             <div className="ak-alert-head">
               <code>{f.session}</code>
               <span className="muted">
-                {projectHref ? <a href={projectHref(f.project)}>{f.project}</a> : f.project} · {f.type}
-                {f.launcher ? ` · ${f.launcher}` : ""} · by {f.launched_by} · {isoAt(f.ended)}
+                {tx(f.launcher ? "alert.failHeadLauncher" : "alert.failHead", {
+                  project: projectHref ? <a href={projectHref(f.project)}>{f.project}</a> : f.project,
+                  type: f.type,
+                  launcher: f.launcher ?? "",
+                  by: f.launched_by,
+                  at: isoAt(f.ended),
+                })}
               </span>
             </div>
             <pre className="ak-alert-reason">{f.reason}</pre>
@@ -131,7 +131,7 @@ export function LaunchFailureAlert({
       </ul>
       <div className="ak-alert-actions">
         <button ref={ok} type="button" className="btn primary" onClick={dismiss}>
-          Dismiss
+          {t("alert.dismiss")}
         </button>
       </div>
     </dialog>

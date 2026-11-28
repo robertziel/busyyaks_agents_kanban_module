@@ -4,6 +4,15 @@ All notable changes to busyyaks_agents_kanban_module are recorded here. The form
 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Translations**: the board, the card dialog, the workflow editor and the launch bar in English, Polish, Japanese,
+  German, Spanish, French and Korean. The host picks the language (`setLocale`); dates, durations and numbers follow it.
+  Each locale's catalogue is checked against English (missing, extra or empty keys, placeholders, plural forms), and a
+  test fails on any word a component writes outside a catalogue.
+
 ## [0.3.0] - 2026-11-28
 
 Together with [busyyaks](https://github.com/robertziel/busyyaks) 0.3.0 (the two always carry the same version).

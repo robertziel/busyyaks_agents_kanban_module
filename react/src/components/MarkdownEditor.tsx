@@ -22,6 +22,8 @@ import {
 } from "react";
 import { errMsg } from "../api";
 import { useKanbanHost } from "../host";
+import { t } from "../i18n/card";
+import type { en } from "../i18n/card/en";
 import { dragHasFiles, filesOf, insertAt, pastedName, placeholder, replacePlaceholder } from "../lib/attachments";
 import { applyTool, type Tool } from "../lib/board";
 import {
@@ -38,13 +40,14 @@ import { Html } from "./Bits";
 import { KbIcon } from "./KbIcon";
 import { MicButton } from "./MicButton";
 
-const TOOLS: { tool: Tool; label: ReactNode; title: string; key?: string }[] = [
-  { tool: "bold", label: "B", title: "Bold (Ctrl+B)", key: "b" },
-  { tool: "italic", label: "I", title: "Italic (Ctrl+I)", key: "i" },
-  { tool: "code", label: "</>", title: "Code (Ctrl+E)", key: "e" },
-  { tool: "link", label: <KbIcon name="link" />, title: "Link (Ctrl+K)", key: "k" },
-  { tool: "list", label: "•", title: "Bulleted list" },
-  { tool: "checklist", label: "☐", title: "Task list (- [ ])" },
+// title = its catalogue key (i18n/card), looked up when the toolbar is drawn; the labels are glyphs
+const TOOLS: { tool: Tool; label: ReactNode; title: keyof typeof en; key?: string }[] = [
+  { tool: "bold", label: "B", title: "editor.bold", key: "b" },
+  { tool: "italic", label: "I", title: "editor.italic", key: "i" },
+  { tool: "code", label: "</>", title: "editor.code", key: "e" },
+  { tool: "link", label: <KbIcon name="link" />, title: "editor.link", key: "k" },
+  { tool: "list", label: "•", title: "editor.list" },
+  { tool: "checklist", label: "☐", title: "editor.checklist" },
 ];
 
 type Props = {
@@ -130,7 +133,7 @@ export function MarkdownEditor({
   const pendingSel = useRef<[number, number] | null>(null);
   const canDictate = !!dictate && dictation != null;
   const keyLabel = dictation?.shortcut ? comboLabel(dictation.shortcut, isMac(navigator.platform)) : null;
-  const keyHint = keyLabel ? `hold ${keyLabel}` : null;
+  const keyHint = keyLabel ? t("editor.holdKey", { key: keyLabel }) : null;
   const [held, setHeld] = useState(false); // started by holding the shortcut: its release stops it
   const [mic, setMic] = useState<MicState>("idle");
   const dictating = mic !== "idle"; // the text is read-only: the formatting tools and the paperclip are off
@@ -180,8 +183,8 @@ export function MarkdownEditor({
       if (e instanceof DictationFailed) {
         span.current.confirmed = e.confirmed;
         confirmedBefore.current = e.confirmed; // a Retry that adds nothing says "nothing heard"
-        setMicErr({ text: `Couldn't transcribe: ${e.message}. Your recording is kept.`, retry: e.retry });
-      } else setMicErr({ text: `Couldn't transcribe: ${errMsg(e)}` });
+        setMicErr({ text: t("editor.transcribeFailedKept", { error: e.message }), retry: e.retry });
+      } else setMicErr({ text: t("mic.transcribeFailed", { error: errMsg(e) }) });
     }
     if (!alive.current) return;
     setPending(null);
@@ -210,7 +213,7 @@ export function MarkdownEditor({
       return;
     }
     if (uploadingRef.current) {
-      setMicErr({ text: "Wait for the upload to finish: its link goes where the words would." });
+      setMicErr({ text: t("editor.waitUpload") });
       return;
     }
     setTab("write");
@@ -251,9 +254,7 @@ export function MarkdownEditor({
     } catch (e: unknown) {
       const blocked = e instanceof Error && (e.name === "NotAllowedError" || e.name === "SecurityError");
       setMicErr({
-        text: blocked
-          ? "Microphone blocked — allow it for this site in the browser's site settings (the lock in the address bar)."
-          : `Microphone unavailable: ${errMsg(e)}`,
+        text: blocked ? t("mic.blocked") : t("mic.unavailable", { error: errMsg(e) }),
       });
       setMic("idle");
     }
@@ -443,10 +444,10 @@ export function MarkdownEditor({
       return;
     }
     if (e.ctrlKey || e.metaKey) {
-      const t = TOOLS.find((x) => x.key === e.key.toLowerCase());
-      if (t) {
+      const tool = TOOLS.find((x) => x.key === e.key.toLowerCase());
+      if (tool) {
         e.preventDefault();
-        apply(t.tool);
+        apply(tool.tool);
       }
     }
   };
@@ -463,31 +464,31 @@ export function MarkdownEditor({
       onDragLeave={() => setDropping(false)}
       onDrop={onDrop}
     >
-      <div className="mde-bar" role="toolbar" aria-label={`${ariaLabel} formatting`}>
+      <div className="mde-bar" role="toolbar" aria-label={t("editor.formatting", { field: ariaLabel })}>
         <div className="mde-tabs" role="tablist">
           <button type="button" role="tab" aria-selected={tab === "write"} onClick={() => setTab("write")}>
-            Write
+            {t("editor.write")}
           </button>
           <button type="button" role="tab" aria-selected={tab === "preview"} onClick={() => setTab("preview")}>
-            Preview
+            {t("editor.preview")}
           </button>
         </div>
         <div className="mde-kit">
           {tab === "write" && (
             // while dictating the tools step aside: out of the tab order and of the accessibility tree
             <div className="mde-tools" aria-hidden={locked || undefined} {...(locked ? { inert: "" } : {})}>
-              {TOOLS.map((t) => (
+              {TOOLS.map((tool) => (
                 <button
                   type="button"
-                  key={t.tool}
-                  className={`mde-tool t-${t.tool}`}
-                  title={t.title}
-                  aria-label={t.title}
+                  key={tool.tool}
+                  className={`mde-tool t-${tool.tool}`}
+                  title={t(tool.title)}
+                  aria-label={t(tool.title)}
                   disabled={locked}
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => apply(t.tool)}
+                  onClick={() => apply(tool.tool)}
                 >
-                  {t.label}
+                  {tool.label}
                 </button>
               ))}
               {onUpload && (
@@ -495,8 +496,8 @@ export function MarkdownEditor({
                   <button
                     type="button"
                     className="mde-tool t-attach"
-                    title="Attach a file (or paste / drop one)"
-                    aria-label="Attach a file"
+                    title={t("editor.attachTitle")}
+                    aria-label={t("editor.attach")}
                     disabled={locked}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => picker.current?.click()}
@@ -525,18 +526,20 @@ export function MarkdownEditor({
               {mic === "rec" && (
                 <span className={`mde-rec${warn ? " is-warn" : ""}`} role="status">
                   {warn
-                    ? "can't reach the speech server — retrying"
-                    : `listening…${held && keyLabel ? ` release ${keyLabel} to stop` : " click the mic to stop"}`}
+                    ? t("editor.unreachable")
+                    : held && keyLabel
+                      ? t("editor.listeningRelease", { key: keyLabel })
+                      : t("editor.listeningClick")}
                 </span>
               )}
               {mic === "idle" && heardNothing && (
                 <span className="mde-rec is-none" role="status">
-                  nothing heard
+                  {t("editor.nothingHeard")}
                 </span>
               )}
               {mic === "stt" && (
                 <span className="mde-rec is-stt" role="status">
-                  transcribing…
+                  {t("editor.transcribing")}
                 </span>
               )}
               <MicButton
@@ -577,11 +580,11 @@ export function MarkdownEditor({
           {err ? (
             <span className="err">{err}</span>
           ) : html == null ? (
-            <span className="muted">rendering…</span>
+            <span className="muted">{t("editor.rendering")}</span>
           ) : html.trim() ? (
             <Html html={html} className="md kb-md-body" />
           ) : (
-            <span className="muted">nothing to preview</span>
+            <span className="muted">{t("editor.nothingToPreview")}</span>
           )}
         </div>
       )}
@@ -600,10 +603,10 @@ export function MarkdownEditor({
                   void settle(retry, confirmedBefore.current);
                 }}
               >
-                Retry
+                {t("editor.retry")}
               </button>{" "}
               <button type="button" className="linklike" disabled={mic !== "idle"} onClick={discard}>
-                Discard
+                {t("editor.discard")}
               </button>
             </>
           )}
@@ -631,7 +634,7 @@ export function UploadChips({ uploads, dismiss }: { uploads: Upload[]; dismiss: 
               <button
                 type="button"
                 className="linklike"
-                aria-label={`Dismiss ${u.name}`}
+                aria-label={t("editor.dismiss", { name: u.name })}
                 onClick={() => dismiss(u.key)}
               >
                 ✕
@@ -639,7 +642,7 @@ export function UploadChips({ uploads, dismiss }: { uploads: Upload[]; dismiss: 
             </>
           ) : (
             <>
-              <meter min={0} max={1} value={u.pct} aria-label={`uploading ${u.name}`} />
+              <meter min={0} max={1} value={u.pct} aria-label={t("editor.uploadingName", { name: u.name })} />
               <span className="mono">{Math.round(u.pct * 100)}%</span>
             </>
           )}

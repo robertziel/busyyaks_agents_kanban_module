@@ -10,6 +10,7 @@
 // stop square is where the microphone was clicked (the editor reserves the place: kanban.css ".mde-dict").
 // Every transition is CSS (kanban.css "dictation"); under prefers-reduced-motion the states are static.
 import { useEffect, useRef, type CSSProperties } from "react";
+import { t } from "../i18n/card";
 import { levelBars, meterLevel, type MicCapture } from "../lib/dictation";
 
 export type MicPhase = "idle" | "starting" | "rec" | "stt" | "done";
@@ -31,7 +32,7 @@ type Props = {
   warn?: boolean; // rec only: a window could not be transcribed (it is retried) — the pill takes the warning tone
   keyHint: string | null;
   onToggle: () => void;
-  label?: string; // what it dictates into, when the button sits beside another field's mic (card 662: "title")
+  label?: string; // what it dictates into (in the locale's words), when the button sits beside another field's mic (card 662: the title)
 };
 
 export function MicButton({ phase, mic, warn, keyHint, onToggle, label }: Props) {
@@ -75,16 +76,16 @@ export function MicButton({ phase, mic, warn, keyHint, onToggle, label }: Props)
   const rec = phase === "rec";
   const busy = phase === "starting" || phase === "stt";
   const hint = keyHint ? ` (${keyHint})` : "";
-  const what = label ? ` ${label}` : "";
+  const what = label ? t("mic.dictateField", { field: label }) : t("mic.dictate");
   return (
     <button
       ref={btn}
       type="button"
       className={`mde-tool t-mic${rec ? " on" : ""}`}
       data-phase={phase}
-      title={rec ? "Stop dictation" : phase === "stt" ? "Transcribing…" : `Dictate${what}${hint}`}
+      title={rec ? t("mic.stop") : phase === "stt" ? t("mic.transcribingTitle") : `${what}${hint}`}
       data-warn={rec && warn ? "" : undefined}
-      aria-label={rec ? "Stop dictation" : phase === "stt" ? "Transcribing" : `Dictate${what}`}
+      aria-label={rec ? t("mic.stop") : phase === "stt" ? t("mic.transcribing") : what}
       aria-pressed={rec}
       aria-disabled={busy || undefined}
       onMouseDown={(e) => e.preventDefault()}

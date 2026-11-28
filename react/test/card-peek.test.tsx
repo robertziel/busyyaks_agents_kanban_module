@@ -190,7 +190,7 @@ describe("CardPeek", () => {
     expect(tip.querySelector(".kb-approved")?.textContent).toBe("✓ approved");
     expect(tip.querySelector(".kb-round")?.textContent).toBe("round 2");
     const prs = [...tip.querySelectorAll(".kb-peek-pr")].map((e) => e.textContent);
-    expect(prs).toEqual(["PR #5merged", "PR #6", "+1 PRs"]);
+    expect(prs).toEqual(["PR #5merged", "PR #6", "+1 PR"]);
     expect(tip.querySelector(".kb-peek-pr .kb-link-tag")).toHaveClass("t-ok");
     expect(prs).toHaveLength(3);
     expect(tip.textContent).toContain("comments4");

@@ -13,6 +13,7 @@
 import dagre, { type EdgeLabel, type GraphLabel, type NodeLabel } from "@dagrejs/dagre";
 import type { BoardColumnDef, ColumnType, WorkflowActor, WorkflowTransition } from "../types";
 import { ANY } from "./workflow";
+import { t as tr } from "../i18n/board";
 
 export const PAD = 24; // the margin around the drawing
 export const MAX_LINE = 26; // characters per node label line before it wraps
@@ -139,16 +140,16 @@ export function planTransitions(transitions: WorkflowTransition[], keys: string[
 
 // A node's second line ("3 · Asks the operator": its board position and type) and a bundle's pill ("Ask the operator · 6").
 export const typeLine = (i: number, type: string): string => `${i + 1} · ${type}`;
-export const junctionText = (name: string, n: number): string => `${name || "(unnamed)"} · ${n}`;
+export const junctionText = (name: string, n: number): string => `${name || tr("graph.unnamed")} · ${n}`;
 
 // What a note says on its target node ("← Cancel · 12 of 14 columns").
 export const noteText = (n: Note, total: number): string =>
-  `← ${n.name || "(unnamed)"} · ${n.froms.length} of ${total} columns`;
+  tr("graph.note", { name: n.name || tr("graph.unnamed"), n: n.froms.length, total });
 
 export const isWildcard = (t: WorkflowTransition): boolean => t.to === ANY || t.from === ANY;
 
 // an edge label pill's width (dagre keeps a box this wide for it; the editor draws the pill this wide)
-export const labelW = (name: string): number => (name || "(unnamed)").length * LABEL_CHAR_W + 18;
+export const labelW = (name: string): number => (name || tr("graph.unnamed")).length * LABEL_CHAR_W + 18;
 const junctionKey = (ti: number) => `j:${ti}`;
 
 // A node is a card: the type's icon tile on the left, the label (TITLE lines) and the type line (mono) beside it, an
@@ -171,7 +172,15 @@ export const nodeH = (lines: number, notes: number): number => subY(lines) + NOD
 
 // the status pill a column's card carries, from its type's rules: it waits for the operator, or it ends the flow
 export const typeBadge = (t: ColumnType | undefined): string | null =>
-  !t ? null : t.waiting ? "waits for you" : t.finishes ? "✓ done" : t.terminal ? "✕ closed" : null;
+  !t
+    ? null
+    : t.waiting
+      ? tr("graph.badge.waits")
+      : t.finishes
+        ? tr("graph.badge.done")
+        : t.terminal
+          ? tr("graph.badge.closed")
+          : null;
 
 export type LayoutOpts = {
   typeLabel: (c: BoardColumnDef) => string; // a column's type line (the host's name for its type)

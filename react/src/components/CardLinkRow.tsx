@@ -29,17 +29,20 @@ import {
   unassignReason,
   type Placement,
 } from "../lib/links";
+import { t } from "../i18n/card";
+import type { en } from "../i18n/card/en";
 import type { CardLink } from "../types";
 
-export const LINK_KIND: Record<string, string> = {
-  repo: "repo",
-  branch: "branch",
-  site: "site",
-  url: "url",
-  commit: "commit",
-  file: "file",
-  pr: "PR",
-  ci: "CI",
+// each kind's chip: its catalogue key (i18n/card), looked up when the row is drawn
+export const LINK_KIND: Record<string, keyof typeof en> = {
+  repo: "links.kind.repo",
+  branch: "links.kind.branch",
+  site: "links.kind.site",
+  url: "links.kind.url",
+  commit: "links.kind.commit",
+  file: "links.kind.file",
+  pr: "links.kind.pr",
+  ci: "links.kind.ci",
 };
 
 // grouped: the row sits under its section's header (CardLinks), which names the kind — the kind chip is left out.
@@ -158,7 +161,7 @@ export function CardLinkRow({
       onFocus={detail ? focusIn : undefined}
       onBlur={detail ? blur : undefined}
     >
-      {!grouped && <span className={`kb-link-kind k-${l.kind}`}>{LINK_KIND[l.kind]}</span>}
+      {!grouped && <span className={`kb-link-kind k-${l.kind}`}>{LINK_KIND[l.kind] && t(LINK_KIND[l.kind]!)}</span>}
       <span className="kb-link-label">
         {parts ? (
           <>
@@ -215,10 +218,10 @@ export function CardLinkRow({
         type="button"
         className="kb-link-unassign"
         ref={dropBtn}
-        aria-label={`Unassign ${l.label}`}
+        aria-label={t("links.unassignLabel", { label: l.label })}
         aria-expanded={asking}
         aria-controls={asking ? formId : undefined}
-        title={`Unassign ${l.label} from this card`}
+        title={t("links.unassignTitle", { label: l.label })}
         disabled={sending /* one request: its answer belongs to this form */}
         onClick={() => (asking ? cancel() : ask())}
         onKeyDown={asking ? formKey : undefined /* Escape on the × closes the form too, never the dialog */}
@@ -232,8 +235,8 @@ export function CardLinkRow({
         ref={reasonBox}
         value={reason}
         maxLength={300}
-        placeholder="Reason"
-        aria-label={`Why ${l.label} is not this card's PR (logged on the card)`}
+        placeholder={t("links.reason")}
+        aria-label={t("links.reasonLabel", { label: l.label })}
         aria-invalid={refused !== null}
         aria-describedby={refused !== null ? `${formId}-err` : undefined}
         readOnly={sending}
@@ -244,7 +247,7 @@ export function CardLinkRow({
         aria-busy={sending}
         disabled={sending || !unassignReason(reason)}
       >
-        Unassign
+        {t("links.unassign")}
       </button>
       {refused !== null && (
         <span id={`${formId}-err`} className="kb-unassign-err" role="alert">
@@ -264,9 +267,9 @@ export function CardLinkRow({
     );
   }
 
-  const chips = rowTags(l, grouped).map((t, i) => (
-    <span key={i} className={`kb-link-tag ${toneClass(t.tone)}`}>
-      {t.text}
+  const chips = rowTags(l, grouped).map((tag, i) => (
+    <span key={i} className={`kb-link-tag ${toneClass(tag.tone)}`}>
+      {tag.text}
     </span>
   ));
   return (
@@ -282,7 +285,7 @@ export function CardLinkRow({
           <button
             type="button"
             className="kb-link-tags"
-            aria-label={`Details of ${l.label}`}
+            aria-label={t("links.details", { label: l.label })}
             aria-expanded={open}
             aria-describedby={open ? popId : undefined}
             onClick={() => (open ? close() : setPinned(true))}
@@ -311,7 +314,7 @@ export function CardLinkRow({
             </div>
           ))}
           <div className="kb-link-pop-row kb-link-pop-url">
-            <dt>URL</dt>
+            <dt>{t("links.url")}</dt>
             <dd>{l.url}</dd>
           </div>
         </dl>
@@ -356,7 +359,7 @@ export function CardLinks({ links, onUnassign }: { links: CardLink[]; onUnassign
                 aria-expanded={open}
                 onClick={() => setUnfolded((u) => ({ ...u, [g.key]: !open }))}
               >
-                {open ? "Show less" : `+${g.links.length - GROUP_FOLD} more`}
+                {open ? t("links.showLess") : t("links.more", { count: g.links.length - GROUP_FOLD })}
               </button>
             )}
           </section>

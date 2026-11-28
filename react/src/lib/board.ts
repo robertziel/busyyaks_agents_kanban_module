@@ -1,6 +1,8 @@
 // Board logic with no React: due-date state, the board filter, ordering, the markdown toolbar's text edits, and the
 // datetime-local <-> ISO conversion. Markdown is never rendered here — the server renders it (/api/markdown).
+import { t as tr } from "../i18n/board";
 import type { Card } from "../types";
+import { locale } from "./i18n";
 
 export const SOON_MS = 24 * 3600 * 1000; // "due soon" = within 24 h (Trello's orange)
 
@@ -15,15 +17,24 @@ export function dueState(due: string | null, done: boolean, nowMs: number): DueS
   return "later";
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const pad = (n: number) => String(n).padStart(2, "0");
 
-// "Nov 5" (this year) / "Nov 5, 2027"; with the time when it is not midnight.
+// a day in the locale's short words: "Nov 5" (this year) / "Nov 5, 2027" in English
+function dayWords(y: number, m: number, d: number, nowMs: number): string {
+  const withYear = y !== new Date(nowMs).getFullYear();
+  return new Intl.DateTimeFormat(locale(), {
+    month: "short",
+    day: "numeric",
+    ...(withYear ? { year: "numeric" } : {}),
+  }).format(new Date(y, m, d));
+}
+
+// "Nov 5" (this year) / "Nov 5, 2027"; with the time (24 h "09:05") when it is not midnight.
 export function dueLabel(due: string, nowMs: number): string {
   const d = new Date(due);
-  const y = d.getFullYear() !== new Date(nowMs).getFullYear() ? `, ${d.getFullYear()}` : "";
-  const t = d.getHours() || d.getMinutes() ? ` ${pad(d.getHours())}:${pad(d.getMinutes())}` : "";
-  return `${MONTHS[d.getMonth()]} ${d.getDate()}${y}${t}`;
+  const date = dayWords(d.getFullYear(), d.getMonth(), d.getDate(), nowMs);
+  if (!d.getHours() && !d.getMinutes()) return date;
+  return tr("date.withTime", { date, time: `${pad(d.getHours())}:${pad(d.getMinutes())}` });
 }
 
 // ISO → the value of <input type="datetime-local"> in the browser's zone.
@@ -95,10 +106,10 @@ export function dayLabel(key: string, nowMs: number): string {
   const today = dayKey(new Date(nowMs).toISOString());
   const y = new Date(nowMs);
   y.setDate(y.getDate() - 1);
-  if (key === today) return "Today";
-  if (key === dayKey(y.toISOString())) return "Yesterday";
+  if (key === today) return tr("date.today");
+  if (key === dayKey(y.toISOString())) return tr("date.yesterday");
   const [yy, mm, dd] = key.split("-").map(Number) as [number, number, number];
-  return `${MONTHS[mm - 1]} ${dd}${yy !== new Date(nowMs).getFullYear() ? `, ${yy}` : ""}`;
+  return dayWords(yy, mm - 1, dd, nowMs);
 }
 
 // The cards (already ordered by "updated") cut into runs of one day each, newest day first: [{key, label, cards}].
@@ -127,13 +138,13 @@ export function applyTool(text: string, start: number, end: number, tool: Tool):
   };
   switch (tool) {
     case "bold":
-      return wrap("**", "**", "bold");
+      return wrap("**", "**", tr("tool.bold"));
     case "italic":
-      return wrap("_", "_", "italic");
+      return wrap("_", "_", tr("tool.italic"));
     case "code":
-      return sel.includes("\n") ? wrap("```\n", "\n```", "") : wrap("`", "`", "code");
+      return sel.includes("\n") ? wrap("```\n", "\n```", "") : wrap("`", "`", tr("tool.code"));
     case "link": {
-      const label = sel || "text";
+      const label = sel || tr("tool.text");
       const out = `${text.slice(0, start)}[${label}](https://)${text.slice(end)}`;
       const urlAt = start + label.length + 3;
       return { text: out, start: urlAt, end: urlAt + 8 };
@@ -162,22 +173,23 @@ export function dropPosition(all: number[], visible: number[], dragId: number, i
   return rest.indexOf(shown[shown.length - 1]!) + 1;
 }
 
-// Shortcuts ("?" overlay and the board's key handler share this list).
-export const SHORTCUTS: [string, string][] = [
-  ["← ↑ → ↓", "focus the next card"],
-  ["Enter · e", "open card"],
-  ["n", "new card in the focused list"],
-  ["c", "archive card"],
-  ["l", "labels"],
-  ["d", "due date"],
-  ["m", "members (assignee)"],
-  ["Space", "assign to me / unassign"],
-  ["Alt + ← →", "move card to the previous / next list"],
-  ["Alt + ↑ ↓", "move card up / down"],
-  ["q", "only my cards"],
-  ["f · /", "filter"],
-  ["Esc", "close · clear filter"],
-  ["?", "this overlay"],
+// Shortcuts ("?" overlay and the board's key handler share this list): the keys as written, what each does in the
+// current locale (a function: the words are looked up when the overlay opens, never at import).
+export const shortcuts = (): [string, string][] => [
+  ["← ↑ → ↓", tr("keys.focus")],
+  ["Enter · e", tr("keys.open")],
+  ["n", tr("keys.new")],
+  ["c", tr("keys.archive")],
+  ["l", tr("keys.labels")],
+  ["d", tr("keys.due")],
+  ["m", tr("keys.members")],
+  ["Space", tr("keys.assign")],
+  ["Alt + ← →", tr("keys.moveList")],
+  ["Alt + ↑ ↓", tr("keys.moveUpDown")],
+  ["q", tr("keys.mine")],
+  ["f · /", tr("keys.filter")],
+  ["Esc", tr("keys.close")],
+  ["?", tr("keys.overlay")],
 ];
 
 // The board's owner-session rule (config.owner_sessions, SPEC § 2): null = every session the host lists; else only a

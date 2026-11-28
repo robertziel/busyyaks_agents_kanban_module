@@ -1,4 +1,6 @@
 // Card links (the dialog's Links rail): what a row shows and where its detail popover goes. Pure.
+import { t } from "../i18n/card";
+import type { en } from "../i18n/card/en";
 import type { CardLink, LinkTag, LinkTone } from "../types";
 
 export const LINK_TONES: readonly LinkTone[] = ["ok", "warn", "bad", "done", "muted", "info"];
@@ -15,14 +17,15 @@ export const hasTags = (l: CardLink): boolean => Array.isArray(l.tags) && l.tags
 // (a host sending a kind this engine does not know) gets its own section at the end under its own name, never dropped.
 // A link with a `group` (e.g. a PR's role) goes into its own sub-section of its family's, in the order the groups first
 // appear, named by the family's `short` name — "PRs · local", "PRs · public" (the full name three times over wraps on
-// a phone).
-export const LINK_GROUPS: readonly { key: string; label: string; short?: string; kinds: readonly string[] }[] = [
-  { key: "pr", label: "Pull requests", short: "PRs", kinds: ["pr"] },
-  { key: "ci", label: "CI", kinds: ["ci"] },
-  { key: "branch", label: "Branches", kinds: ["branch"] },
-  { key: "commit", label: "Commits", kinds: ["commit"] },
-  { key: "file", label: "Files", kinds: ["file"] },
-  { key: "web", label: "Repo & web", kinds: ["repo", "site", "url"] },
+// a phone). `label` / `short` are catalogue keys (i18n/card), looked up when the rail is drawn.
+type CardKey = keyof typeof en;
+export const LINK_GROUPS: readonly { key: string; label: CardKey; short?: CardKey; kinds: readonly string[] }[] = [
+  { key: "pr", label: "links.group.pr", short: "links.group.prShort", kinds: ["pr"] },
+  { key: "ci", label: "links.group.ci", kinds: ["ci"] },
+  { key: "branch", label: "links.group.branch", kinds: ["branch"] },
+  { key: "commit", label: "links.group.commit", kinds: ["commit"] },
+  { key: "file", label: "links.group.file", kinds: ["file"] },
+  { key: "web", label: "links.group.web", kinds: ["repo", "site", "url"] },
 ];
 // Rows a section shows before "+N more". The PR sections never fold: every PR of the card is on the rail.
 export const GROUP_FOLD = 3;
@@ -39,7 +42,12 @@ export function groupLinks(links: readonly CardLink[]): LinkGroup[] {
     for (const l of links) {
       if (!g.kinds.includes(l.kind)) continue;
       const sub = l.group?.trim();
-      section(sub ? `${g.key}:${sub}` : g.key, sub ? `${g.short ?? g.label} · ${sub}` : g.label, g.key).links.push(l);
+      const name = t(g.label);
+      section(
+        sub ? `${g.key}:${sub}` : g.key,
+        sub ? `${g.short ? t(g.short) : name} · ${sub}` : name,
+        g.key,
+      ).links.push(l);
     }
   }
   for (const l of links) {

@@ -233,6 +233,14 @@ import "./vendor/agents_kanban/styles/kanban.css"; // + base.css if the host has
 <LaunchBar api={myLaunchApi} slug={slug} onLaunched={(r) => flash(r.result)} /> // the agent types + running / cap
 ```
 
+**Languages.** Every word the components write comes from a catalogue per locale (`src/i18n/<area>/<locale>.ts`,
+English the shape): `LOCALES` = en, pl, ja, de, es, fr, ko. The host calls `setLocale(<its locale>)` before the first
+render — which one is the host's business (busyyaks: the operator's pick, else the browser's language); the engine never
+picks one, and nothing falls back: an unset locale, a missing key or a missing placeholder throws. A host builds its own catalogues with the same `messages({en, pl, …})` and checks them with
+`catalogueProblems` (a missing / extra / empty key, a placeholder set or plural forms that differ) and
+`lib/i18nScan.ts`'s `untranslated` (a word written in a `.tsx` instead of a catalogue). Data the server sends — card
+titles, comments, column and transition labels, refusals — is shown as written.
+
 ## Development
 
 Docker only; nothing is installed on the host.

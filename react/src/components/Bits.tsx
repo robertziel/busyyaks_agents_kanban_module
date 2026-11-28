@@ -13,6 +13,7 @@ import { useKanbanHostIfAny } from "../host";
 import { usePersonAvatar } from "../lib/avatar";
 import { wearsFace, type Mood } from "../lib/face";
 import { hue, initials } from "../lib/format";
+import { t } from "../i18n/board";
 import type { Card, SessionLinks } from "../types";
 import { AgentFace } from "./AgentFace";
 
@@ -50,7 +51,7 @@ export function Avatar({
 export function Loading({ what }: { what: string }) {
   return (
     <p className="state loading" role="status" aria-live="polite">
-      <i className="spin" aria-hidden="true" /> loading {what}…
+      <i className="spin" aria-hidden="true" /> {t("state.loading", { what })}
     </p>
   );
 }
@@ -61,12 +62,13 @@ export function ErrorState({ error, what, retry }: { error: Error; what: string;
     <div className="flash bad" role="alert">
       <i className="dot bad" />
       <span>
-        {what}: {typeof status === "number" && status ? `${status} · ` : ""}
-        {error.message}
+        {typeof status === "number" && status
+          ? t("state.errorWithStatus", { what, status, message: error.message })
+          : t("state.error", { what, message: error.message })}
       </span>
       {retry && (
         <button type="button" className="btn small" onClick={retry}>
-          Retry
+          {t("state.retry")}
         </button>
       )}
     </div>
@@ -102,12 +104,12 @@ export function CopyChip({
       type="button"
       className={`copychip ${state} ${className}`}
       onClick={copy}
-      title={title ?? `Copy: ${text}`}
-      aria-label={`Copy ${text}`}
+      title={title ?? t("copy.title", { text })}
+      aria-label={t("copy.aria", { text })}
     >
       {children ?? <code>{text}</code>}
       <span className="copystate" aria-live="polite">
-        {state === "done" ? "copied ✓" : state === "fail" ? "copy refused" : ""}
+        {state === "done" ? t("copy.done") : state === "fail" ? t("copy.refused") : ""}
       </span>
     </button>
   );
@@ -141,9 +143,9 @@ export function AgentLinks({
   if (!s) return null;
   const [name, l] = s;
   return (
-    <span className="agent-links" title={`${who} runs in tmux session ${name}`}>
+    <span className="agent-links" title={t("agentLinks.runsIn", { who, session: name })}>
       {l.model && (
-        <span className="kb-owner-model" title={`model running ${name}`}>
+        <span className="kb-owner-model" title={t("agentLinks.model", { session: name })}>
           {l.model}
         </span>
       )}
@@ -153,22 +155,22 @@ export function AgentLinks({
           href={l.claude_url}
           target="_blank"
           rel="noopener"
-          title={`Open ${name} in Claude (Remote Control)`}
+          title={t("agentLinks.openClaude", { session: name })}
         >
-          Claude ↗
+          {t("agentLinks.claude")}
         </a>
       )}
-      <CopyChip text={l.ssh_attach} className="itermcopy" title={`Copy for iTerm: ${l.ssh_attach}`}>
-        <span className="termlink">iTerm ⧉</span>
+      <CopyChip text={l.ssh_attach} className="itermcopy" title={t("agentLinks.copyIterm", { command: l.ssh_attach })}>
+        <span className="termlink">{t("agentLinks.iterm")}</span>
       </CopyChip>
       <a
         className="termlink"
         href={l.terminal_url}
         target="_blank"
         rel="noopener"
-        title={`Open ${name} in the team terminal`}
+        title={t("agentLinks.openTerminal", { session: name })}
       >
-        Terminal ↗
+        {t("agentLinks.terminal")}
       </a>
     </span>
   );

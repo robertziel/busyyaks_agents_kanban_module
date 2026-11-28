@@ -13,6 +13,7 @@
 // a constant of this file.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { errMsg } from "../api";
+import { t as tr, tx } from "../i18n/board";
 import { useKanbanHost } from "../host";
 import {
   badgeW,
@@ -59,11 +60,15 @@ import { Select } from "./Select";
 
 const RESIZE_SETTLE_MS = 120; // the graph box's size is read again this long after its last resize
 
-const ACTORS: { value: WorkflowActor; label: string }[] = [
-  { value: "any", label: "anyone" },
-  { value: "operator", label: "operator" },
-  { value: "agent", label: "agents" },
+// who may take a transition, in words (asked when the editor renders: the locale is the host's)
+const actors = (): { value: WorkflowActor; label: string }[] => [
+  { value: "any", label: tr("editor.by.any") },
+  { value: "operator", label: tr("editor.by.operator") },
+  { value: "agent", label: tr("editor.by.agent") },
 ];
+// the same in a list row's short form ("any · operator · agent"); a value the engine does not have shows as written
+const actorShort = (by: string): string =>
+  by === "any" || by === "operator" || by === "agent" ? tr(`editor.byShort.${by}`) : by;
 type Sel = { kind: "column"; key: string } | { kind: "transition"; i: number } | null;
 type Drag = { key: string; dx: number; dy: number };
 type Link = { from: string; x: number; y: number };
@@ -86,9 +91,9 @@ export const iconOf = (type: string): string | undefined => (TYPE_ICON as Record
 // the pill a card carries: its type's status, or the error for a type the editor cannot draw
 // (a gate that waits for green CI says so:)
 export const cardBadge = (c: BoardColumnDef, t: ColumnType | undefined): string | null => {
-  if (!iconOf(c.type) || !t) return `unknown type: ${c.type}`;
+  if (!iconOf(c.type) || !t) return tr("editor.unknownType", { type: c.type });
   const badge = typeBadge(t);
-  return badge && c.type === "gate" && c.requires_green_ci ? `${badge} · CI` : badge;
+  return badge && c.type === "gate" && c.requires_green_ci ? tr("editor.badgeCi", { badge }) : badge;
 };
 
 const clone = (s: BoardShape): BoardShape => ({
@@ -222,14 +227,15 @@ export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose:
     setDraft((d) => ({ ...d, transitions: d.transitions.map((t, j) => (j === i ? { ...t, ...patch } : t)) }));
 
   const addColumn = () => {
-    const key = keyFrom("New column", keys);
+    const label = tr("editor.newColumn");
+    const key = keyFrom(label, keys);
     setDraft((d) => ({
       ...d,
       columns: [
         ...d.columns,
         {
           key,
-          label: "New column",
+          label,
           type: data.types[0]!.key,
           hide_after_hours: data.types[0]!.hide_after_hours,
         },
@@ -343,18 +349,25 @@ export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose:
   const selTr = sel?.kind === "transition" ? (draft.transitions[sel.i] ?? null) : null;
   const selIdx = sel?.kind === "transition" ? sel.i : -1;
   const nMoved = Object.keys(moved).length;
-  const graphLabel =
-    `Workflow graph: ${draft.columns.length} columns, ${arrows.length} arrows` +
-    (bundles.length ? `, ${bundles.length} bundles` : "") +
-    (noteCount ? `, ${noteCount} notes` : "");
+  const graphLabel = [
+    tr("editor.graph", { columns: draft.columns.length, arrows: arrows.length }),
+    bundles.length ? tr("editor.graphBundles", { n: bundles.length }) : null,
+    noteCount ? tr("editor.graphNotes", { n: noteCount }) : null,
+  ]
+    .filter(Boolean)
+    .join(tr("faces.joiner"));
 
   return (
-    <dialog ref={ref} className="kb-dialog kb-be" aria-label="Board editor" onKeyDown={(e) => e.stopPropagation()}>
+    <dialog ref={ref} className="kb-dialog kb-be" aria-label={tr("editor.aria")} onKeyDown={(e) => e.stopPropagation()}>
       <header className="kb-be-head">
-        <h2>Workflow</h2>
+        <h2>{tr("head.workflow")}</h2>
         <span className="kb-be-src">
-          {data.updated_by ? `saved by ${data.updated_by}${data.updated ? ` · ${isoAt(data.updated)}` : ""}` : ""}
-          {dirty ? " · unsaved changes" : ""}
+          {data.updated_by
+            ? data.updated
+              ? tr("editor.savedByAt", { by: data.updated_by, at: isoAt(data.updated) })
+              : tr("editor.savedBy", { by: data.updated_by })
+            : ""}
+          {dirty ? ` · ${tr("editor.unsaved")}` : ""}
         </span>
         <span className="spacer" />
         <button
@@ -362,26 +375,26 @@ export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose:
           className="btn small"
           disabled={nMoved === 0}
           onClick={() => setMoved({})}
-          title="Lay the graph out again (undoes the nodes dragged aside)"
+          title={tr("editor.autoLayoutTitle")}
         >
-          Auto-layout
+          {tr("editor.autoLayout")}
         </button>
-        <button type="button" className="btn small" onClick={() => zoomBy(-0.2)} aria-label="Zoom out">
+        <button type="button" className="btn small" onClick={() => zoomBy(-0.2)} aria-label={tr("editor.zoomOut")}>
           −
         </button>
         <button
           type="button"
           className="btn small"
           onClick={fit}
-          aria-label="Fit the graph to its box"
-          title="Fit to width"
+          aria-label={tr("editor.fitAria")}
+          title={tr("editor.fitTitle")}
         >
-          Fit
+          {tr("editor.fit")}
         </button>
-        <button type="button" className="btn small" onClick={() => zoomBy(0.2)} aria-label="Zoom in">
+        <button type="button" className="btn small" onClick={() => zoomBy(0.2)} aria-label={tr("editor.zoomIn")}>
           +
         </button>
-        <button type="button" className="btn small" aria-label="Close" onClick={onClose}>
+        <button type="button" className="btn small" aria-label={tr("help.close")} onClick={onClose}>
           ✕
         </button>
       </header>
@@ -392,7 +405,7 @@ export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose:
         </div>
       )}
       {base.warnings.length > 0 && (
-        <div className="flash warn" role="status" aria-label="Drawing warnings">
+        <div className="flash warn" role="status" aria-label={tr("editor.warnings")}>
           <i className="dot warn" />
           <span>{base.warnings.join(" · ")}</span>
         </div>
@@ -449,7 +462,11 @@ export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose:
                   onClick={() => selectTr(r.ti)}
                   role="button"
                   tabIndex={0}
-                  aria-label={`Transition ${name || "(unnamed)"}: ${labelOf(r.from)} → ${labelOf(r.to)}`}
+                  aria-label={tr("editor.arrowAria", {
+                    name: name || tr("graph.unnamed"),
+                    from: labelOf(r.from),
+                    to: labelOf(r.to),
+                  })}
                   onKeyDown={keySelects(() => selectTr(r.ti))}
                 >
                   <path d={d} className="kb-be-hit" />
@@ -469,7 +486,7 @@ export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose:
                         className="kb-be-ebox"
                       />
                       <text x={r.label.x} y={r.label.y + 4} textAnchor="middle" className="kb-be-elabel">
-                        {name || "(unnamed)"}
+                        {name || tr("graph.unnamed")}
                       </text>
                     </g>
                   )}
@@ -482,7 +499,7 @@ export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose:
               const j = layout.junctions[ti]!;
               const routes = layout.routes.filter((r) => r.ti === ti);
               const n = routes.filter((r) => r.kind === "stub").length;
-              const name = t?.name || "(unnamed)";
+              const name = t?.name || tr("graph.unnamed");
               return (
                 <g
                   key={`b${ti}`}
@@ -490,7 +507,7 @@ export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose:
                   onClick={() => selectTr(ti)}
                   role="button"
                   tabIndex={0}
-                  aria-label={`Transition ${name}: ${n} columns → ${labelOf(t?.to ?? "")}`}
+                  aria-label={tr("editor.bundleAria", { name, n, to: labelOf(t?.to ?? "") })}
                   onKeyDown={keySelects(() => selectTr(ti))}
                 >
                   {routes.map((r) => {
@@ -549,7 +566,7 @@ export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose:
                   onClick={() => setSel({ kind: "column", key: c.key })}
                   role="button"
                   tabIndex={0}
-                  aria-label={`Column ${c.label} (${t?.label ?? c.type})`}
+                  aria-label={tr("editor.nodeAria", { column: c.label, type: t?.label ?? c.type })}
                   data-key={c.key}
                   onKeyDown={keySelects(() => setSel({ kind: "column", key: c.key }))}
                 >
@@ -589,9 +606,9 @@ export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose:
                     r="7"
                     className="kb-be-port"
                     onPointerDown={onPortDown(c)}
-                    aria-label={`Connect from ${c.label}`}
+                    aria-label={tr("editor.portAria", { column: c.label })}
                   >
-                    <title>Drag onto another column to add a transition</title>
+                    <title>{tr("editor.portTitle")}</title>
                   </circle>
                 </g>
               );
@@ -607,7 +624,12 @@ export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose:
                   className={`kb-be-note by-${n.by}${selIdx === n.ti ? " sel" : ""}`}
                   role="button"
                   tabIndex={0}
-                  aria-label={`Transition ${n.name || "(unnamed)"}: ${n.froms.length} of ${draft.columns.length} columns → ${c.label}`}
+                  aria-label={tr("editor.noteAria", {
+                    name: n.name || tr("graph.unnamed"),
+                    n: n.froms.length,
+                    total: draft.columns.length,
+                    to: c.label,
+                  })}
                   onClick={() => selectTr(n.ti)}
                   onKeyDown={keySelects(() => selectTr(n.ti))}
                 >
@@ -620,20 +642,18 @@ export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose:
 
         <aside className="kb-be-side">
           {selCol && (
-            <section className="kb-be-panel" aria-label="Column">
-              <h3>
-                Column <code>{selCol.key}</code>
-              </h3>
+            <section className="kb-be-panel" aria-label={tr("editor.column")}>
+              <h3>{tx("editor.columnHead", { key: <code>{selCol.key}</code> })}</h3>
               <label className="kb-side-field">
-                <span>Label</span>
+                <span>{tr("editor.label")}</span>
                 <input
                   value={selCol.label}
-                  aria-label="Column label"
+                  aria-label={tr("editor.labelAria")}
                   onChange={(e) => relabel(selCol.key, e.target.value)}
                 />
               </label>
               <label className="kb-side-field">
-                <span>Type</span>
+                <span>{tr("editor.type")}</span>
                 <Select
                   options={typeOptions}
                   value={selCol.type}
@@ -645,18 +665,18 @@ export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose:
                       requires_green_ci: v === "gate" ? (selCol.requires_green_ci ?? false) : undefined,
                     })
                   }
-                  ariaLabel="Column type"
+                  ariaLabel={tr("editor.typeAria")}
                 />
               </label>
               <label className="kb-side-field">
-                <span>Fold after (h)</span>
+                <span>{tr("editor.fold")}</span>
                 <input
                   type="number"
                   min={0}
                   step={1}
                   value={selCol.hide_after_hours}
-                  aria-label="Fold cards not updated for (hours)"
-                  title="A card with no update for this many hours is folded behind “Load older” · 0 = never"
+                  aria-label={tr("editor.foldAria")}
+                  title={tr("editor.foldTitle")}
                   onChange={(e) =>
                     setCol(selCol.key, {
                       hide_after_hours: e.target.value === "" ? 0 : Math.max(0, Math.floor(Number(e.target.value))),
@@ -665,30 +685,23 @@ export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose:
                 />
               </label>
               {selCol.type === "gate" && (
-                <label
-                  className="kb-side-field kb-be-check"
-                  title="On: the approval out of this gate, and a handoff into it, wait for the card's PR checks green · Off (default): CI is never asked here"
-                >
+                <label className="kb-side-field kb-be-check" title={tr("editor.greenCiTitle")}>
                   <input
                     type="checkbox"
                     checked={!!selCol.requires_green_ci}
-                    aria-label="Requires green CI"
+                    aria-label={tr("editor.greenCi")}
                     onChange={(e) => setCol(selCol.key, { requires_green_ci: e.target.checked })}
                   />
-                  <span>Requires green CI</span>
+                  <span>{tr("editor.greenCi")}</span>
                 </label>
               )}
               <p className="muted kb-be-summary">{typeOf(selCol.type)?.summary}</p>
-              <p className="muted">
-                {moved[selCol.key]
-                  ? "Dragged aside for this session; Auto-layout puts it back. Positions are not saved."
-                  : "Placed by the automatic layout; drag the node to nudge it for this session."}
-              </p>
+              <p className="muted">{moved[selCol.key] ? tr("editor.moved") : tr("editor.placed")}</p>
               <div className="kb-be-row">
                 <button
                   type="button"
                   className="btn small"
-                  aria-label={`Move ${selCol.label} earlier`}
+                  aria-label={tr("editor.earlierAria", { column: selCol.label })}
                   onClick={() =>
                     setDraft((d) => ({
                       ...d,
@@ -700,12 +713,12 @@ export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose:
                     }))
                   }
                 >
-                  ← earlier
+                  {tr("editor.earlier")}
                 </button>
                 <button
                   type="button"
                   className="btn small"
-                  aria-label={`Move ${selCol.label} later`}
+                  aria-label={tr("editor.laterAria", { column: selCol.label })}
                   onClick={() =>
                     setDraft((d) => ({
                       ...d,
@@ -717,34 +730,34 @@ export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose:
                     }))
                   }
                 >
-                  later →
+                  {tr("editor.later")}
                 </button>
                 <span className="spacer" />
                 <button
                   type="button"
                   className="btn small danger"
-                  aria-label={`Delete column ${selCol.label}`}
+                  aria-label={tr("editor.deleteColumn", { column: selCol.label })}
                   onClick={() => deleteColumn(selCol.key)}
                 >
-                  Delete
+                  {tr("editor.delete")}
                 </button>
               </div>
             </section>
           )}
           {selTr && (
-            <section className="kb-be-panel" aria-label="Transition">
-              <h3>Transition</h3>
+            <section className="kb-be-panel" aria-label={tr("editor.transition")}>
+              <h3>{tr("editor.transition")}</h3>
               <label className="kb-side-field">
-                <span>Name</span>
+                <span>{tr("editor.name")}</span>
                 <input
                   value={selTr.name}
-                  placeholder="Start work"
-                  aria-label="Transition name"
+                  placeholder={tr("editor.namePlaceholder")}
+                  aria-label={tr("editor.nameAria")}
                   onChange={(e) => setTr(selIdx, { name: e.target.value })}
                 />
               </label>
-              <div className="kb-be-from" role="group" aria-label="Transition from">
-                <span>from</span>
+              <div className="kb-be-from" role="group" aria-label={tr("editor.fromAria")}>
+                <span>{tr("editor.from")}</span>
                 {draft.columns.map((c) => {
                   const ticked = fromKeys(selTr.from, keys);
                   return (
@@ -760,67 +773,63 @@ export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose:
                 })}
               </div>
               <label className="kb-side-field">
-                <span>To</span>
+                <span>{tr("editor.to")}</span>
                 <Select
                   options={[
                     ...draft.columns.map((c) => ({ value: c.key, label: c.label })),
-                    { value: "*", label: "any column" },
+                    { value: "*", label: tr("editor.anyColumn") },
                   ]}
                   value={selTr.to}
                   onChange={(v) => setTr(selIdx, v === "*" ? { to: v, comment: undefined } : { to: v })}
-                  ariaLabel="Transition to"
+                  ariaLabel={tr("editor.toAria")}
                 />
               </label>
               <label className="kb-side-field">
-                <span>Taken by</span>
+                <span>{tr("editor.by")}</span>
                 <Select
-                  options={ACTORS}
+                  options={actors()}
                   value={selTr.by}
                   onChange={(v) =>
                     // a comment action is the operator's: an agent-only edge drops it (the engine refuses it there)
                     setTr(selIdx, v === "agent" ? { by: v, comment: undefined } : { by: v as WorkflowActor })
                   }
-                  ariaLabel="Transition taken by"
+                  ariaLabel={tr("editor.byAria")}
                 />
               </label>
               <label
                 className="kb-side-field kb-be-check"
                 title={
                   selTr.by === "agent"
-                    ? "Only a transition the operator takes (operator or any) can be a comment action"
+                    ? tr("editor.commentAgent")
                     : selTr.to === "*"
-                      ? "A comment action needs one target column, not any column"
-                      : "On: the card's comment box offers “Comment & " +
-                        (selTr.name || "<name>") +
-                        "”: the comment is posted and the card moves along this transition in one go"
+                      ? tr("editor.commentAny")
+                      : tr("editor.commentTitle", { name: selTr.name || tr("editor.nameSlot") })
                 }
               >
                 <input
                   type="checkbox"
                   checked={!!selTr.comment}
                   disabled={selTr.by === "agent" || selTr.to === "*"}
-                  aria-label="Comment action"
+                  aria-label={tr("editor.comment")}
                   onChange={(e) => setTr(selIdx, { comment: e.target.checked ? true : undefined })}
                 />
-                <span>Comment action</span>
+                <span>{tr("editor.comment")}</span>
               </label>
               <div className="kb-be-row">
                 <span className="spacer" />
                 <button
                   type="button"
                   className="btn small danger"
-                  aria-label="Delete transition"
+                  aria-label={tr("editor.deleteTransition")}
                   onClick={() => deleteTransition(selIdx)}
                 >
-                  Delete
+                  {tr("editor.delete")}
                 </button>
               </div>
             </section>
           )}
-          <section className="kb-be-panel" aria-label="Columns in board order">
-            <h3>
-              Columns <span className="muted">(board order = top to bottom)</span>
-            </h3>
+          <section className="kb-be-panel" aria-label={tr("editor.columnsAria")}>
+            <h3>{tx("editor.columnsHead", { note: <span className="muted">{tr("editor.columnsNote")}</span> })}</h3>
             <ol className="kb-be-cols">
               {draft.columns.map((c, i) => (
                 <li key={c.key} className={sel?.kind === "column" && sel.key === c.key ? "sel" : ""}>
@@ -830,7 +839,7 @@ export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose:
                   <button
                     type="button"
                     className="btn small"
-                    aria-label={`Move ${c.label} up`}
+                    aria-label={tr("editor.upAria", { column: c.label })}
                     disabled={i === 0}
                     onClick={() => setDraft((d) => ({ ...d, columns: reorder(d.columns, i, -1) }))}
                   >
@@ -839,7 +848,7 @@ export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose:
                   <button
                     type="button"
                     className="btn small"
-                    aria-label={`Move ${c.label} down`}
+                    aria-label={tr("editor.downAria", { column: c.label })}
                     disabled={i === draft.columns.length - 1}
                     onClick={() => setDraft((d) => ({ ...d, columns: reorder(d.columns, i, 1) }))}
                   >
@@ -850,7 +859,7 @@ export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose:
             </ol>
             <div className="kb-be-row">
               <button type="button" className="btn small" onClick={addColumn}>
-                + Column
+                {tr("editor.addColumn")}
               </button>
               <button
                 type="button"
@@ -858,23 +867,24 @@ export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose:
                 disabled={draft.columns.length < 2}
                 onClick={() => addTransition(draft.columns[0]!.key, draft.columns[1]!.key)}
               >
-                + Transition
+                {tr("editor.addTransition")}
               </button>
             </div>
           </section>
           {(wild.length > 0 || noted.length > 0) && (
-            <section className="kb-be-panel" aria-label="Transitions not drawn as arrows">
-              <h3>
-                Not drawn as arrows <span className="muted">(any-column, and notes on their target)</span>
-              </h3>
+            <section className="kb-be-panel" aria-label={tr("editor.wildAria")}>
+              <h3>{tx("editor.wildHead", { note: <span className="muted">{tr("editor.wildNote")}</span> })}</h3>
               <ul className="kb-be-wild">
                 {wild.map(([t, i]) => (
                   <li key={i} className={selIdx === i ? "sel" : ""}>
                     <button type="button" className="kb-be-colbtn" onClick={() => selectTr(i)}>
-                      <b>{t.name || "(unnamed)"}</b>{" "}
+                      <b>{t.name || tr("graph.unnamed")}</b>{" "}
                       <span className="muted">
-                        {t.from === "*" ? "any" : fromKeys(t.from, keys).map(labelOf).join(", ")} →{" "}
-                        {t.to === "*" ? "any" : labelOf(t.to)} · {t.by}
+                        {tr("editor.wildRow", {
+                          from: t.from === "*" ? tr("editor.any") : fromKeys(t.from, keys).map(labelOf).join(", "),
+                          to: t.to === "*" ? tr("editor.any") : labelOf(t.to),
+                          by: actorShort(t.by),
+                        })}
                       </span>
                     </button>
                   </li>
@@ -882,10 +892,14 @@ export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose:
                 {noted.map((n) => (
                   <li key={`n${n.ti}`} className={selIdx === n.ti ? "sel" : ""}>
                     <button type="button" className="kb-be-colbtn" onClick={() => selectTr(n.ti)}>
-                      <b>{n.name || "(unnamed)"}</b>{" "}
+                      <b>{n.name || tr("graph.unnamed")}</b>{" "}
                       <span className="muted">
-                        note on {labelOf(n.to)}: {n.froms.length} of {draft.columns.length} columns → {labelOf(n.to)} ·{" "}
-                        {n.by}
+                        {tr("editor.notedRow", {
+                          column: labelOf(n.to),
+                          n: n.froms.length,
+                          total: draft.columns.length,
+                          by: actorShort(n.by),
+                        })}
                       </span>
                     </button>
                   </li>
@@ -901,13 +915,13 @@ export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose:
           className="btn small"
           disabled={busy}
           onClick={() => void run(() => api.boardShapeReset(slug))}
-          title="The template board again (refused while cards sit in a column the template lacks)"
+          title={tr("editor.resetTitle")}
         >
-          Reset to template
+          {tr("editor.reset")}
         </button>
         <span className="spacer" />
         <button type="button" className="btn small" disabled={busy || !dirty} onClick={() => take(data)}>
-          Discard
+          {tr("editor.discard")}
         </button>
         <button
           type="button"
@@ -915,7 +929,7 @@ export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose:
           disabled={busy || !dirty}
           onClick={() => void run(() => api.boardShapeSave(slug, draft))}
         >
-          Save
+          {tr("editor.save")}
         </button>
       </footer>
     </dialog>

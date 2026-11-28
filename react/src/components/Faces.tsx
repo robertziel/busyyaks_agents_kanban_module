@@ -3,18 +3,17 @@
 // the session's short name · the phase in a word · elapsed; a click opens that agent's details under the row. A face / label pops in when its agent
 // arrives and shrinks away when it leaves; nothing is guessed — no presence, no faces.
 import { useEffect, useId, useRef, useState, type AnimationEvent, type KeyboardEvent } from "react";
-import { elapsedShort, liveAnnounce, liveParts, shortSession } from "../lib/agentLive";
+import { t } from "../i18n/board";
+import { elapsedShort, liveAnnounce, liveParts, shortSession, stateWord } from "../lib/agentLive";
 import { useFaceType } from "../host";
 import { faceLabel, moodOf } from "../lib/face";
+import { locale } from "../lib/i18n";
 import { useLingering } from "../lib/linger";
 import type { PresentAgent } from "../types";
 import { AgentFace } from "./AgentFace";
 
-const WHY: Record<PresentAgent["why"], string> = {
-  blocked: "waiting for you on this card",
-  tool: "a running tool call names this card",
-  activity: "just acted on this card",
-};
+// why an agent counts as here, in words (asked when shown: the locale is the host's)
+const why = (w: PresentAgent["why"]): string => t(`faces.why.${w}`);
 
 const sessionKey = (p: PresentAgent) => p.session;
 // only the element's own exit ends it: a face inside animates too, and its animationend bubbles
@@ -54,7 +53,11 @@ export function HereNow({
               name={p.agent}
               type={type}
               mood={leaving ? null : mood}
-              title={`${faceLabel(p.agent, type, mood)} · ${p.session} · ${WHY[p.why]}`}
+              title={t("faces.hereTitle", {
+                face: faceLabel(p.agent, type, mood),
+                session: p.session,
+                why: why(p.why),
+              })}
             />
           </span>
         );
@@ -86,17 +89,18 @@ function Phase({ what }: { what: string }) {
 function factsOf(p: PresentAgent, cardId: number, type: string | null): [string, string][] {
   const l = p.live;
   const facts: [string, string][] = [
-    ["agent", type ? `${p.agent} · ${type}` : p.agent],
-    ["session", p.session],
-    ["here because", WHY[p.why]],
-    ["state", l.state],
+    [t("faces.fact.agent"), type ? `${p.agent} · ${type}` : p.agent],
+    [t("faces.fact.session"), p.session],
+    [t("faces.fact.why"), why(p.why)],
+    [t("faces.fact.state"), stateWord(l.state)],
   ];
-  if (l.state_by) facts.push(["read from", l.state_by]);
-  if (l.phase) facts.push(["phase", l.phase]);
-  if (l.tool) facts.push(["tool", l.tool]);
-  if (l.card !== null) facts.push(["card", l.card === cardId ? `#${l.card} (this card)` : `#${l.card}`]);
-  if (l.subagents) facts.push(["subagents", String(l.subagents)]);
-  if (l.tokens) facts.push(["tokens", l.tokens]);
+  if (l.state_by) facts.push([t("faces.fact.readFrom"), l.state_by]);
+  if (l.phase) facts.push([t("faces.fact.phase"), t(`live.phase.${l.phase}`)]);
+  if (l.tool) facts.push([t("faces.fact.tool"), l.tool]);
+  if (l.card !== null)
+    facts.push([t("faces.fact.card"), l.card === cardId ? t("faces.thisCard", { card: l.card }) : `#${l.card}`]);
+  if (l.subagents) facts.push([t("faces.fact.subagents"), l.subagents.toLocaleString(locale())]);
+  if (l.tokens) facts.push([t("faces.fact.tokens"), l.tokens]);
   return facts;
 }
 
@@ -126,7 +130,9 @@ export function AgentAtWork({
   const parts = liveParts(p.live, cardId);
   const mood = moodOf(p.live);
   const time = parts.running ? elapsedShort(p.live.elapsed_s) : null;
-  const tip = [parts.text, ...factsOf(p, cardId, type).map(([k, v]) => `${k}: ${v}`)].join("\n");
+  const tip = [parts.text, ...factsOf(p, cardId, type).map(([k, v]) => t("faces.fact", { label: k, value: v }))].join(
+    "\n",
+  );
   return (
     <li
       className={`kb-agent-live t-${parts.tone}${open ? " open" : ""}${leaving ? " leaving" : ""}`}
@@ -139,7 +145,7 @@ export function AgentAtWork({
         className="kb-work-label"
         aria-expanded={open}
         aria-controls={open ? details : undefined}
-        aria-label={`${p.session}: ${parts.what}, ${open ? "hide" : "show"} details`}
+        aria-label={t(open ? "faces.hideDetails" : "faces.showDetails", { session: p.session, what: parts.what })}
         title={tip}
         disabled={leaving}
         onClick={onToggle}
@@ -175,7 +181,7 @@ export function AgentsAtWork({
   const opened = present.find((p) => p.session === open);
 
   const [said, setSaid] = useState("");
-  const heard = useRef(new Map<string, string>());
+  const heard = useRef(new Map<string, readonly [string, string]>());
   const states = JSON.stringify(
     present.map((p) => [p.session, shortSession(p.session, project), liveAnnounce(liveParts(p.live, cardId))]),
   );
@@ -183,12 +189,12 @@ export function AgentsAtWork({
     const now = JSON.parse(states) as [string, string, string][];
     const before = heard.current;
     const news = now
-      .filter(([s, , words]) => before.get(s)?.endsWith(` ${words}`) !== true)
-      .map(([, n, w]) => `${n} ${w}`);
+      .filter(([s, , words]) => before.get(s)?.[1] !== words)
+      .map(([, n, w]) => t("faces.says", { name: n, words: w }));
     const here = new Set(now.map(([s]) => s));
-    for (const [s, line] of before) if (!here.has(s)) news.push(`${line.slice(0, line.indexOf(" "))} left`);
-    heard.current = new Map(now.map(([s, n, w]) => [s, `${n} ${w}`]));
-    if (news.length) setSaid(news.join(", "));
+    for (const [s, [n]] of before) if (!here.has(s)) news.push(t("faces.left", { name: n }));
+    heard.current = new Map(now.map(([s, n, w]) => [s, [n, w] as const]));
+    if (news.length) setSaid(news.join(t("faces.joiner")));
   }, [states]);
 
   // Esc with the details open closes them and gives the focus back to their label — not the whole card dialog
@@ -207,7 +213,7 @@ export function AgentsAtWork({
       </span>
       <div className="kb-agents-live-in">
         {shown.length > 0 && (
-          <ul className="kb-work-labels" aria-label={`at work on card #${cardId} now`}>
+          <ul className="kb-work-labels" aria-label={t("faces.atWork", { card: cardId })}>
             {shown.map(({ key, item, leaving }) => (
               <AgentAtWork
                 key={key}
