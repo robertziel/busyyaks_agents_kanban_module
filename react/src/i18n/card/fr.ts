@@ -70,7 +70,7 @@ export const fr: Translation<typeof en, "fr"> = {
 
   "desc.title": "Description",
   "desc.placeholder": "Markdown : **gras**, `code`, - listes, - [ ] tâches, @nom",
-  "desc.hint": "Ctrl+Entrée enregistre · Échap annule",
+  "desc.hint": "Échap annule",
   "desc.add": "Ajouter une description plus détaillée…",
 
   "btn.edit": "Modifier",
@@ -124,7 +124,6 @@ export const fr: Translation<typeof en, "fr"> = {
   "comment.postTitle": "Publier le commentaire ; la carte reste où elle est et son propriétaire est notifié",
   "comment.post": "Commenter",
   "comment.stopToSend": "arrêtez le micro pour envoyer",
-  "comment.sendKey": "Ctrl+Entrée",
   "comment.delivered": "dernier commentaire · {delivered}",
 
   "side.label": "Actions de la carte",
@@ -339,4 +338,8 @@ export const fr: Translation<typeof en, "fr"> = {
   "shortcut.bookmarksMac": "ajoute tous les onglets aux favoris (Chrome, macOS)",
   "shortcut.switchesWindows": "change de fenêtre",
   "shortcut.closesWindow": "ferme la fenêtre",
+  "sendKey.enter": "Entrée pour envoyer · Maj+Entrée pour une nouvelle ligne",
+  "sendKey.mod": "{mod}+Entrée pour envoyer · Entrée pour une nouvelle ligne",
+  "sendKey.button": "Touche d’envoi : {now}",
+  "sendKey.menu": "Quelle touche envoie",
 };

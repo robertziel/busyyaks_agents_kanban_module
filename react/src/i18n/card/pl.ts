@@ -70,7 +70,7 @@ export const pl: Translation<typeof en, "pl"> = {
 
   "desc.title": "Opis",
   "desc.placeholder": "Markdown: **pogrubienie**, `kod`, - listy, - [ ] zadania, @nazwa",
-  "desc.hint": "Ctrl+Enter zapisuje · Esc anuluje",
+  "desc.hint": "Esc anuluje",
   "desc.add": "Dodaj bardziej szczegółowy opis…",
 
   "btn.edit": "Edytuj",
@@ -124,7 +124,6 @@ export const pl: Translation<typeof en, "pl"> = {
   "comment.postTitle": "Opublikuj komentarz; karta zostaje na miejscu, a jej właściciel dostaje powiadomienie",
   "comment.post": "Skomentuj",
   "comment.stopToSend": "zatrzymaj mikrofon, aby wysłać",
-  "comment.sendKey": "Ctrl+Enter",
   "comment.delivered": "ostatni komentarz · {delivered}",
 
   "side.label": "Akcje karty",
@@ -341,4 +340,8 @@ export const pl: Translation<typeof en, "pl"> = {
   "shortcut.bookmarksMac": "dodaje wszystkie otwarte zakładki do ulubionych (Chrome, macOS)",
   "shortcut.switchesWindows": "przełącza okna",
   "shortcut.closesWindow": "zamyka okno",
+  "sendKey.enter": "Enter wysyła · Shift+Enter to nowa linia",
+  "sendKey.mod": "{mod}+Enter wysyła · Enter to nowa linia",
+  "sendKey.button": "Klawisz wysyłania: {now}",
+  "sendKey.menu": "Który klawisz wysyła",
 };

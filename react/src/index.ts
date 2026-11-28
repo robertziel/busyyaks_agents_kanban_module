@@ -5,6 +5,7 @@
 export { Board, type BoardProps, type BoardView } from "./components/Board";
 export { CardDialog, PANELS, type Panel } from "./components/CardDialog";
 export { MarkdownEditor, UploadChips, type Upload } from "./components/MarkdownEditor";
+export { SendKeyToggle, sendKeyLabel, modKeyLabel } from "./components/SendKeyToggle";
 export { KbIcon, type IconName } from "./components/KbIcon";
 export { Select, type Option } from "./components/Select";
 export { BoardEditor } from "./components/BoardEditor";
@@ -51,6 +52,7 @@ export * from "./lib/listen";
 export * from "./lib/attachments";
 export * from "./lib/dictation";
 export * from "./lib/shortcut";
+export * from "./lib/sendKey";
 export * from "./lib/sessionBoards";
 export * from "./lib/peek";
 export * from "./lib/summary";

@@ -25,6 +25,8 @@ const PATHS = {
   skip: "M2.5 9.5a5.5 5.5 0 0 1 10.6-2M13.4 4v3.6H9.8M8 12.3h.01",
   // two bars: ON HOLD (the card parked where it sits, out of the flow)
   pause: "M5.5 3.5v9M10.5 3.5v9",
+  // the return key's arrow: which key sends (the send-key choice beside a Send button)
+  enter: "M12.5 3v4.5a2 2 0 0 1-2 2h-7M6 6.5 3 9.5l3 3",
 } as const;
 
 export type IconName = keyof typeof PATHS;

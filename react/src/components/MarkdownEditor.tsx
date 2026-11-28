@@ -35,6 +35,7 @@ import {
   type Dictation,
   type MicCapture,
 } from "../lib/dictation";
+import { isSendKey, useSendKey } from "../lib/sendKey";
 import { comboLabel, isMac, matchesCombo, type KeyCombo } from "../lib/shortcut";
 import { Html } from "./Bits";
 import { KbIcon } from "./KbIcon";
@@ -53,7 +54,7 @@ const TOOLS: { tool: Tool; label: ReactNode; title: keyof typeof en; key?: strin
 type Props = {
   value: string;
   onChange: (v: string) => void;
-  onSubmit?: () => void; // Ctrl/⌘+Enter (while dictating it stops the dictation instead: the text is not final yet)
+  onSubmit?: () => void; // the viewer's send key — Enter or Ctrl/⌘+Enter, lib/sendKey.ts (while dictating it stops the dictation instead: the text is not final yet)
   onDictatingChange?: (on: boolean) => void; // the mic is opening / recording / transcribing (the parent's Save waits)
   onCancel?: () => void; // Escape
   placeholder?: string;
@@ -128,6 +129,7 @@ export function MarkdownEditor({
     onChange(t);
   };
   const [tab, setTab] = useState<"write" | "preview">("write");
+  const [sendKey] = useSendKey();
   const [html, setHtml] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const pendingSel = useRef<[number, number] | null>(null);
@@ -414,21 +416,23 @@ export function MarkdownEditor({
 
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     e.stopPropagation(); // board shortcuts never fire while typing
+    // the viewer's send key (lib/sendKey.ts) where there is something to send; elsewhere Enter stays a new line
+    const send = isSendKey(e.nativeEvent, onSubmit ? sendKey : "mod");
     if (canDictate && dictation?.shortcut && matchesCombo(e, dictation.shortcut)) {
       e.preventDefault();
       if (!e.repeat) hold(dictation.shortcut); // the key's auto-repeat while held changes nothing
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && keptRef.current) {
+    if (send && keptRef.current) {
       e.preventDefault(); // a kept recording: Retry or Discard first, never saved with the words not transcribed
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && micState.current !== "idle") {
+    if (send && micState.current !== "idle") {
       e.preventDefault(); // the text is not final while dictating: stop first, save after
       if (micState.current === "rec") void toggleDictation();
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && onSubmit) {
+    if (send && onSubmit) {
       e.preventDefault();
       onSubmit();
       return;

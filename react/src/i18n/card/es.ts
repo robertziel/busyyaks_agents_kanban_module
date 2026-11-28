@@ -70,7 +70,7 @@ export const es: Translation<typeof en, "es"> = {
 
   "desc.title": "Descripción",
   "desc.placeholder": "Markdown: **negrita**, `código`, - listas, - [ ] tareas, @nombre",
-  "desc.hint": "Ctrl+Enter guarda · Esc cancela",
+  "desc.hint": "Esc cancela",
   "desc.add": "Añadir una descripción más detallada…",
 
   "btn.edit": "Editar",
@@ -124,7 +124,6 @@ export const es: Translation<typeof en, "es"> = {
   "comment.postTitle": "Publicar el comentario; la tarjeta se queda donde está y se avisa a su propietario",
   "comment.post": "Comentar",
   "comment.stopToSend": "detenga el micrófono para enviar",
-  "comment.sendKey": "Ctrl+Enter",
   "comment.delivered": "último comentario · {delivered}",
 
   "side.label": "Acciones de la tarjeta",
@@ -339,4 +338,8 @@ export const es: Translation<typeof en, "es"> = {
   "shortcut.bookmarksMac": "añade todas las pestañas a marcadores (Chrome, macOS)",
   "shortcut.switchesWindows": "cambia de ventana",
   "shortcut.closesWindow": "cierra la ventana",
+  "sendKey.enter": "Enter para enviar · Mayús+Enter para una línea nueva",
+  "sendKey.mod": "{mod}+Enter para enviar · Enter para una línea nueva",
+  "sendKey.button": "Tecla de envío: {now}",
+  "sendKey.menu": "Qué tecla envía",
 };

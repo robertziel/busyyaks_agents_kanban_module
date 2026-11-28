@@ -809,9 +809,9 @@ Newest first; a heading names the `Schema::VERSION` step when the change brought
   that failed or answered slowly while you talked gets the oldest 30 s, which then confirms (over `FORCE_CONFIRM_SEC`),
   and stop() sends a longer unconfirmed tail in windows of at most 30 s. A failed final pass rejects with
   `DictationFailed` (`confirmed`, `retry()` goes on from the window that failed).
-  The editor: Save / Ctrl+Enter wait while it dictates (Ctrl+Enter stops it), Esc and the backdrop stop it instead of
+  The editor: Save / the send key wait while it dictates (the send key stops it), Esc and the backdrop stop it instead of
   closing the card, a failed final pass keeps the recording and offers Retry or Discard (the confirmed words stay, the
-  rest is dropped) — until then the text is read-only and Save / Ctrl+Enter / uploads / a new recording wait —; no dictation
+  rest is dropped) — until then the text is read-only and Save / the send key / uploads / a new recording wait —; no dictation
   starts while an upload runs, no upload while it dictates; a recording that heard nothing says so (`onDictatingChange`). The words appear at
   the caret while you speak (`lib/dictation.ts`: a 2.5 s sliding window, LocalAgreement-2 confirms the words two passes
   agree on, a 25 s window with no agreement is confirmed whole, stop sends the rest once); the text is read-only while it
@@ -843,6 +843,28 @@ Newest first; a heading names the `Schema::VERSION` step when the change brought
   never does. Accessible names unchanged ("Dictate" / "Stop dictation", `aria-pressed`; `aria-disabled` while
   starting / transcribing, so the keyboard focus stays on it). `prefers-reduced-motion`: the same states, still.
   `comboKeys` (lib/shortcut.ts) = a combination's keys one by one, for key caps.
+
+### No schema step — the send key (React only, busyyaks card 710)
+
+- Which key sends what is typed is the viewer's choice (`lib/sendKey.ts`), as in Slack: `enter` (the default) = Enter
+  sends, Shift+Enter (and Alt+Enter) is a new line; `mod` = Enter is a new line, Ctrl+Enter (⌘+Enter on a Mac) sends.
+  Ctrl/⌘+Enter sends in both. Never while an input method composes (`isComposing`, or Safari's `keyCode` 229): Enter
+  there picks the candidate (`isSendKey`).
+- It applies to every box with something to send: each `MarkdownEditor` given `onSubmit` (comment, comment edit — an
+  emptied one saves nothing —, description, checklist item edit — an emptied one saves nothing), the new checklist item and the quick-add ("+ Add a card"; with `mod`, Enter puts the
+  description on the next line, `splitCard`). A `MarkdownEditor` with no `onSubmit` keeps Enter a new line. The
+  card title stays one line (Enter saves it).
+- Nothing chosen = `enter`, except on a touch-only device (`(hover: none) and (pointer: coarse)`: a phone, a tablet —
+  its on-screen keyboard has no Shift+Enter) = `mod`, so Enter there stays a new line and the button sends
+  (`defaultSendKey`). A stored choice wins on every device.
+- One choice per browser: localStorage `ak-send-key` (`enter` | `mod`, anything else = the default), shared live by
+  every editor on the page (`useSendKey`) and every tab (the `storage` event); storage missing or refused = the default,
+  and a choice made still applies until the page reloads.
+- `SendKeyToggle`: a small square (the return-arrow icon, `aria-label` "Send key: <current>") at the trailing edge of
+  each such box's button row — the comment row shows it while the box is empty too —; it opens a `menu` of the two
+  choices (`menuitemradio`, the current one checked, ↑ ↓ move, Escape closes the menu and never the card), fixed to the
+  viewport above the button (below it when the room above is short), closed by a click outside, a scroll or a resize.
+  The comment row's hint and the description's hint say the current choice (`sendKeyLabel`). So does the shortcuts overlay's editors line (`?`).
 
 ### Schema v11 — session boards
 

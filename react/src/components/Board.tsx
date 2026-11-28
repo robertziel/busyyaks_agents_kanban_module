@@ -75,6 +75,8 @@ import { KbIcon } from "./KbIcon";
 import { Select } from "./Select";
 import { MicButton } from "./MicButton";
 import { useDictation } from "./useDictation";
+import { modKeyLabel, SendKeyToggle } from "./SendKeyToggle";
+import { isSendKey, useSendKey } from "../lib/sendKey";
 
 const LIVE_POLL_MS = 3000; // the working glow's boardLive poll
 
@@ -1441,6 +1443,7 @@ function ListMenu({
 }
 
 function ShortcutsOverlay({ onClose, dictation }: { onClose: () => void; dictation: KeyCombo | null }) {
+  const [sendKey] = useSendKey();
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current;
@@ -1493,11 +1496,14 @@ function ShortcutsOverlay({ onClose, dictation }: { onClose: () => void; dictati
               <kbd>Ctrl</kbd>+<kbd>B</kbd> <kbd>I</kbd> <kbd>E</kbd> <kbd>K</kbd>
             </>
           ),
-          save: (
-            <>
-              <kbd>Ctrl</kbd>+<kbd>Enter</kbd>
-            </>
-          ),
+          save:
+            sendKey === "enter" ? ( // the viewer's send key (lib/sendKey.ts)
+              <kbd>Enter</kbd>
+            ) : (
+              <>
+                <kbd>{modKeyLabel(isMac(navigator.platform))}</kbd>+<kbd>Enter</kbd>
+              </>
+            ),
           cancel: <kbd>Esc</kbd>,
         })}
         {dictation ? (
@@ -1529,6 +1535,7 @@ type QuickAddProps = {
 // description the whole spoken text (lib/card.ts dictatedCard) — and its dialog opens. A failed transcription keeps the
 // words heard so far in the box and creates nothing.
 function QuickAdd({ api, slug, column, colLabel, open, setOpen, onAdded, onError, dictation, onOpen }: QuickAddProps) {
+  const [sendKey] = useSendKey();
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const add = async (card: { title: string; description: string }): Promise<CardData | null> => {
@@ -1605,7 +1612,7 @@ function QuickAdd({ api, slug, column, colLabel, open, setOpen, onAdded, onError
         }}
         onKeyDown={(e) => {
           if (e.key === "Escape") cancel();
-          if (e.key === "Enter" && !e.shiftKey) {
+          if (isSendKey(e.nativeEvent, sendKey)) {
             e.preventDefault();
             void submit(e);
           }
@@ -1642,6 +1649,7 @@ function QuickAdd({ api, slug, column, colLabel, open, setOpen, onAdded, onError
             />
           </span>
         )}
+        <SendKeyToggle />
       </div>
     </form>
   );

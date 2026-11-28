@@ -70,7 +70,7 @@ export const de: Translation<typeof en, "de"> = {
 
   "desc.title": "Beschreibung",
   "desc.placeholder": "Markdown: **fett**, `Code`, - Listen, - [ ] Aufgaben, @name",
-  "desc.hint": "Strg+Enter speichert · Esc bricht ab",
+  "desc.hint": "Esc bricht ab",
   "desc.add": "Ausführlichere Beschreibung hinzufügen…",
 
   "btn.edit": "Bearbeiten",
@@ -124,7 +124,6 @@ export const de: Translation<typeof en, "de"> = {
   "comment.postTitle": "Kommentar senden; die Karte bleibt, wo sie ist, und ihr Besitzer wird benachrichtigt",
   "comment.post": "Kommentieren",
   "comment.stopToSend": "Mikrofon stoppen zum Senden",
-  "comment.sendKey": "Strg+Enter",
   "comment.delivered": "letzter Kommentar · {delivered}",
 
   "side.label": "Kartenaktionen",
@@ -334,4 +333,8 @@ export const de: Translation<typeof en, "de"> = {
   "shortcut.bookmarksMac": "setzt Lesezeichen für alle Tabs (Chrome, macOS)",
   "shortcut.switchesWindows": "wechselt die Fenster",
   "shortcut.closesWindow": "schließt das Fenster",
+  "sendKey.enter": "Enter sendet · Umschalt+Enter für eine neue Zeile",
+  "sendKey.mod": "{mod}+Enter sendet · Enter für eine neue Zeile",
+  "sendKey.button": "Sendetaste: {now}",
+  "sendKey.menu": "Welche Taste sendet",
 };
