@@ -1,4 +1,5 @@
 // Pure helpers of the session boards list (components/SessionBoards.tsx).
+import { t } from "../i18n/board";
 import type { Card, SessionBoard, SessionBoardColumn } from "../types";
 
 export type SessionBoardLane = { column: SessionBoardColumn; cards: Card[] };
@@ -25,7 +26,7 @@ export function secondsLeft(b: SessionBoard, nowS: number): number | null {
 // "23h" / "45m" / "now" — the label of secondsLeft.
 export function leftLabel(s: number | null): string {
   if (s == null) return "—";
-  if (s <= 0) return "now";
-  if (s < 3600) return `${Math.ceil(s / 60)}m`;
-  return `${Math.floor(s / 3600)}h`;
+  if (s <= 0) return t("time.now");
+  if (s < 3600) return t("time.minutes", { n: Math.ceil(s / 60) });
+  return t("time.hours", { n: Math.floor(s / 3600) });
 }

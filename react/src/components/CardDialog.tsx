@@ -8,11 +8,13 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type MutableRefObject, type ReactNode } from "react";
 import { errMsg } from "../api";
 import { colLabel as labelOf, useFaceType, useKanbanHost } from "../host";
+import { t, tx } from "../i18n/card";
 import { commentOf, dragHasFiles, eventFiles, filesOf, formatBytes, newestFirst } from "../lib/attachments";
 import { dueLabel, dueState, fromLocalInput, ownerSessionAllowed, toLocalInput } from "../lib/board";
 import { activityAnchor, activityAnchorId, jumpNeedsDetails, jumpTo, SPOKEN } from "../lib/card";
 import { refreshOrThrow, useFetch } from "../lib/fetch";
 import { isoAt } from "../lib/format";
+import { locale } from "../lib/i18n";
 import { pingLine } from "../lib/listen";
 import { liveDots, liveMoods } from "../lib/agentLive";
 import { faceType, moodOf } from "../lib/face";
@@ -127,7 +129,7 @@ export function CardDialog(props: DialogProps) {
     <dialog
       ref={ref}
       className="kb-dialog"
-      aria-label="Card"
+      aria-label={t("dialog.label")}
       onClick={(e) => {
         if (e.target !== ref.current) return;
         if (!stopAny()) props.onClose();
@@ -189,7 +191,7 @@ function CardTerminals({ render, card }: { render: ((card: CardFull) => ReactNod
   const body = render ? render(card) : null;
   if (body == null || body === false) return null;
   return (
-    <Section icon={<KbIcon name="terminal" />} title="Terminals">
+    <Section icon={<KbIcon name="terminal" />} title={t("dialog.terminals")}>
       {body}
     </Section>
   );
@@ -395,8 +397,8 @@ function CardDetail({
       if (clear) setComment("");
     });
 
-  if (loading || title == null) return <Loading what={`card #${id}`} />;
-  if (error && !data) return <ErrorState error={error} what={`card #${id}`} retry={() => void reload()} />;
+  if (loading || title == null) return <Loading what={t("dialog.what", { id })} />;
+  if (error && !data) return <ErrorState error={error} what={t("dialog.what", { id })} retry={() => void reload()} />;
   if (!data) return null;
   const c = data.card;
   // The Transition list: the card's own column + the OPERATOR's transitions out of it ("Start work → In progress"),
@@ -420,22 +422,22 @@ function CardDetail({
   ];
   const moveTo = (v: string) => {
     if (v === c.column) return;
-    const m = transitionMoves.find((t) => t.value === v);
+    const m = transitionMoves.find((x) => x.value === v);
     if (m) void run(() => api.move(id, m.move));
   };
   const colorOf = new Map(board.labels.map((l) => [l.name, l.color]));
   const ds = dueState(c.due, c.due_done, Date.now());
 
   const saveTitle = () => {
-    const t = title.trim();
-    if (t && t !== c.title) void patch({ title: t });
+    const v = title.trim();
+    if (v && v !== c.title) void patch({ title: v });
     else setTitle(c.title);
   };
   const copyLink = () => {
-    if (!navigator.clipboard) return setCopied("Clipboard needs HTTPS");
+    if (!navigator.clipboard) return setCopied(t("dialog.copyNeedsHttps"));
     navigator.clipboard.writeText(window.location.href).then(
-      () => setCopied("Link copied"),
-      () => setCopied("Copy refused by the browser"),
+      () => setCopied(t("dialog.copied")),
+      () => setCopied(t("dialog.copyRefused")),
     );
   };
   const files = c.attachments;
@@ -467,6 +469,8 @@ function CardDetail({
   const del = (a: Attachment) => void run(() => api.attachmentDelete(a.id));
   // the gate the card sits in (the handoff box is named after it); elsewhere a past handoff is shown as "Check"
   const handoffCol = gates.handoff?.columns.includes(c.column) ? c.column : null;
+  const handoffTitle = t("handoff.title", { column: handoffCol ? colLabel(handoffCol) : t("handoff.check") });
+  const prNum = c.pr_url?.match(/\/pull\/(\d+)/)?.[1] ?? null;
 
   return (
     <article
@@ -515,7 +519,7 @@ function CardDetail({
         const att = files.find((x) => String(x.id) === a.dataset.attachment);
         setLightbox({
           url: a.getAttribute("href") ?? "",
-          name: att?.filename ?? a.querySelector("img")?.alt ?? "attachment",
+          name: att?.filename ?? a.querySelector("img")?.alt ?? t("dialog.attachmentFallback"),
           a: att,
         });
       }}
@@ -523,7 +527,7 @@ function CardDetail({
       {dragging && (
         <div className="kb-dropzone" aria-hidden="true">
           <KbIcon name="clip" />
-          Drop to attach to #{id}
+          {t("dialog.dropzone", { id })}
         </div>
       )}
       {c.cover && <div className={`kb-cover lc-${c.cover}`} aria-hidden="true" />}
@@ -540,14 +544,14 @@ function CardDetail({
         ) : (
           <span className="muted">{slug}</span>
         )}
-        {c.archived && <span className="tag">archived {isoAt(c.archived)}</span>}
+        {c.archived && <span className="tag">{t("dialog.archivedAt", { at: isoAt(c.archived) })}</span>}
         {c.on_hold && (
-          <span className="tag kb-hold-tag" title={`put on hold by ${c.on_hold.by}`}>
-            on hold {isoAt(c.on_hold.at)}
+          <span className="tag kb-hold-tag" title={t("dialog.holdBy", { by: c.on_hold.by })}>
+            {t("dialog.holdAt", { at: isoAt(c.on_hold.at) })}
           </span>
         )}
         <span className="spacer" />
-        <button type="button" className="btn small" onClick={onClose} aria-label="Close">
+        <button type="button" className="btn small" onClick={onClose} aria-label={t("dialog.close")}>
           ✕
         </button>
       </header>
@@ -562,7 +566,7 @@ function CardDetail({
           className="kb-ttl"
           rows={1}
           maxLength={200}
-          aria-label="Title"
+          aria-label={t("dialog.titleLabel")}
           value={title}
           readOnly={titleDictating}
           onChange={(e) => {
@@ -586,7 +590,7 @@ function CardDetail({
             mic={titleVoice.capture}
             warn={titleVoice.warn}
             keyHint={null}
-            label="title"
+            label={t("dialog.titleField")}
             onToggle={() => void titleVoice.toggle()}
           />
         )}
@@ -605,12 +609,12 @@ function CardDetail({
             className="btn small kb-skip-comment"
             onClick={() => dock?.querySelector("textarea")?.focus()}
           >
-            Write a comment
+            {t("dialog.skipToComment")}
           </button>
           <div className="kb-facts">
             {c.assignee && (
               <div>
-                <span className="kb-fact-h">Member</span>
+                <span className="kb-fact-h">{t("facts.member")}</span>
                 <button type="button" className="kb-member" onClick={() => setPanel("members")}>
                   <Avatar
                     name={c.assignee}
@@ -624,7 +628,7 @@ function CardDetail({
             )}
             {c.labels.length > 0 && (
               <div>
-                <span className="kb-fact-h">Labels</span>
+                <span className="kb-fact-h">{t("facts.labels")}</span>
                 <div className="kb-lchips">
                   {c.labels.map((l) => (
                     <button
@@ -641,47 +645,40 @@ function CardDetail({
             )}
             {c.due && (
               <div>
-                <span className="kb-fact-h">Due</span>
+                <span className="kb-fact-h">{t("facts.due")}</span>
                 <label className={`kb-due-chip d-${ds}`}>
                   <input
                     type="checkbox"
                     checked={c.due_done}
                     disabled={busy}
                     onChange={(e) => void patch({ due_done: e.target.checked })}
-                    aria-label="Due date complete"
+                    aria-label={t("facts.dueComplete")}
                   />
                   <button type="button" onClick={() => setPanel("due")}>
                     {dueLabel(c.due, Date.now())}
                   </button>
-                  {ds === "overdue" && <b>overdue</b>}
-                  {ds === "soon" && <b>due soon</b>}
-                  {ds === "done" && <b>complete</b>}
+                  {ds === "overdue" && <b>{t("facts.overdue")}</b>}
+                  {ds === "soon" && <b>{t("facts.dueSoon")}</b>}
+                  {ds === "done" && <b>{t("facts.complete")}</b>}
                 </label>
               </div>
             )}
             {c.priority && (
               <div>
-                <span className="kb-fact-h">Priority</span>
+                <span className="kb-fact-h">{t("facts.priority")}</span>
                 <span className={`kb-prio p-${c.priority}`}>{c.priority}</span>
               </div>
             )}
           </div>
 
           {(c.handoff || (handoffCol && c.column === handoffCol) || !!step) && (
-            <section
-              className={`kb-handoff${c.handoff ? "" : " missing"}`}
-              aria-label={`${handoffCol ? colLabel(handoffCol) : "Check"} handoff`}
-            >
+            <section className={`kb-handoff${c.handoff ? "" : " missing"}`} aria-label={handoffTitle}>
               <header>
-                <b>{handoffCol ? colLabel(handoffCol) : "Check"} handoff</b>
+                <b>{handoffTitle}</b>
                 {c.handoff ? (
-                  <span className="muted">
-                    by {c.handoff_by} · {isoAt(c.handoff)}
-                  </span>
+                  <span className="muted">{t("handoff.by", { who: c.handoff_by ?? "", at: isoAt(c.handoff) })}</span>
                 ) : (
-                  <span className="kb-handoff-warn">
-                    missing — the agent did not hand it over (no QA steps, PR or CI link)
-                  </span>
+                  <span className="kb-handoff-warn">{t("handoff.missing")}</span>
                 )}
               </header>
               {c.handoff && (
@@ -689,13 +686,12 @@ function CardDetail({
                   <div className="kb-handoff-links">
                     {c.pr_url && (
                       <a className="gh-ref gh-pr" href={c.pr_url} target="_blank" rel="noopener">
-                        GitHub PR
-                        {(c.pr_url.match(/\/pull\/(\d+)/) ?? [])[1] ? ` #${c.pr_url.match(/\/pull\/(\d+)/)![1]}` : ""} ↗
+                        {prNum ? t("handoff.prNumber", { num: prNum }) : t("handoff.pr")}
                       </a>
                     )}
                     {c.ci_url && (
                       <a className="gh-ref gh-ci" href={c.ci_url} target="_blank" rel="noopener">
-                        CI build ↗
+                        {t("handoff.ci")}
                       </a>
                     )}
                     {c.ui_change && pictures.length > 0 ? (
@@ -705,22 +701,20 @@ function CardDetail({
                         className="kb-ui-flag"
                         onClick={() => attachmentsRef.current?.scrollIntoView({ block: "center", behavior: "smooth" })}
                       >
-                        UI change · {pictures.length} screenshot{pictures.length === 1 ? "" : "s"} in Attachments ↓
+                        {t("handoff.uiShots", { n: pictures.length })}
                       </button>
                     ) : c.ui_change ? (
-                      <span className="kb-ui-flag">UI change · 0 screenshots</span>
+                      <span className="kb-ui-flag">{t("handoff.uiNoShots")}</span>
                     ) : (
-                      <span className="muted">no UI change</span>
+                      <span className="muted">{t("handoff.noUi")}</span>
                     )}
                   </div>
                   <div className="kb-handoff-qa">
-                    <span className="kb-fact-h">How to QA</span>
+                    <span className="kb-fact-h">{t("handoff.howToQa")}</span>
                     <Html className="md" html={c.qa_html ?? ""} />
                   </div>
                   {c.ui_change && pictures.length === 0 && (
-                    <p className="kb-handoff-warn">
-                      UI change without screenshots — ask the agent for before/after shots
-                    </p>
+                    <p className="kb-handoff-warn">{t("handoff.uiWithoutShots")}</p>
                   )}
                 </>
               )}
@@ -728,20 +722,20 @@ function CardDetail({
           )}
 
           {c.needs_operator && (
-            <section className={`kb-question${c.question ? "" : " missing"}`} aria-label="Question for you">
+            <section className={`kb-question${c.question ? "" : " missing"}`} aria-label={t("question.title")}>
               <header>
-                <b>Question for you</b>
+                <b>{t("question.title")}</b>
                 {c.question ? (
                   <span className="muted">
-                    {c.asked_by} · {isoAt(c.asked)} · in {colLabel(c.column)}
+                    {t("question.meta", { who: c.asked_by ?? "", at: isoAt(c.asked), column: colLabel(c.column) })}
                   </span>
                 ) : (
-                  <span className="kb-handoff-warn">no question recorded — flagged without kanban_ask</span>
+                  <span className="kb-handoff-warn">{t("question.none")}</span>
                 )}
               </header>
               {c.question && <Html className="md" html={c.question_html ?? ""} />}
               {c.dialog && (
-                <div className="kb-q-opts" role="group" aria-label="Dialog options">
+                <div className="kb-q-opts" role="group" aria-label={t("question.dialogOptions")}>
                   {c.dialog.options.map((o) => (
                     <button
                       type="button"
@@ -751,8 +745,8 @@ function CardDetail({
                       onClick={() => press(o.key)}
                       title={
                         o.free
-                          ? `free text: type it in the session — ${config.system_author} never types into a dialog`
-                          : `Press ${o.key} in ${c.dialog!.session} (only if this dialog is still on its screen)`
+                          ? t("question.freeText", { author: config.system_author })
+                          : t("question.press", { key: o.key, session: c.dialog!.session })
                       }
                     >
                       <kbd>{o.key}</kbd> {o.label}
@@ -764,15 +758,15 @@ function CardDetail({
                       className="btn kb-q-opt"
                       disabled={busy}
                       onClick={() => press("esc")}
-                      title={`Press Esc in ${c.dialog.session}`}
+                      title={t("question.pressEsc", { session: c.dialog.session })}
                     >
-                      <kbd>Esc</kbd> cancel
+                      <kbd>Esc</kbd> {t("question.cancel")}
                     </button>
                   )}
                 </div>
               )}
               {!c.dialog && options.length > 0 && (
-                <div className="kb-q-opts" role="group" aria-label="Answer options">
+                <div className="kb-q-opts" role="group" aria-label={t("question.answerOptions")}>
                   {options.map((o, i) => (
                     <button
                       type="button"
@@ -780,7 +774,7 @@ function CardDetail({
                       className="btn kb-q-opt"
                       disabled={busy}
                       onClick={() => void sendComment(o, false)}
-                      title="Post this as your answer"
+                      title={t("question.postAnswer")}
                     >
                       <Mentions text={o} parts={c.question_option_parts?.[i]} />
                     </button>
@@ -790,33 +784,35 @@ function CardDetail({
               <p className="kb-q-foot muted">
                 {c.dialog ? (
                   <>
-                    Pressed in <b className="mono">{c.dialog.session}</b> only while this dialog is still on its screen
-                    → the flag clears, the card stays in {colLabel(c.column)}
-                    {c.dialog.free_text ? " · free text is typed in the session itself" : ""}
+                    {tx("question.footDialog", {
+                      session: <b className="mono">{c.dialog.session}</b>,
+                      column: colLabel(c.column),
+                    })}
+                    {c.dialog.free_text ? t("question.footFreeText") : null}
                   </>
                 ) : (
                   <>
-                    {options.length > 0 ? "Click a choice or comment below" : "Answer with a comment below"} → the flag
-                    clears, the card stays in {colLabel(c.column)} ·{" "}
+                    {t(options.length > 0 ? "question.footChoice" : "question.footComment", {
+                      column: colLabel(c.column),
+                    })}
+                    {" · "}
                   </>
                 )}
                 {c.dialog ? null : c.owner_session ? (
-                  <>
-                    typed into <b className="mono">{c.owner_session}</b>
-                  </>
+                  tx("question.typedInto", { session: <b className="mono">{c.owner_session}</b> })
                 ) : (
-                  <b className="err">no owner session: nobody hears it</b>
+                  <b className="err">{t("question.nobodyHears")}</b>
                 )}
               </p>
             </section>
           )}
 
           {c.blocked && (
-            <section className="kb-blocked-ext" aria-label="Blocked (external)">
+            <section className="kb-blocked-ext" aria-label={t("blocked.title")}>
               <header>
-                <b>Blocked (external)</b>
+                <b>{t("blocked.title")}</b>
                 <span className="muted">
-                  {c.blocked.by} · {isoAt(c.blocked.at)} · in {colLabel(c.column)}
+                  {t("question.meta", { who: c.blocked.by ?? "", at: isoAt(c.blocked.at), column: colLabel(c.column) })}
                 </span>
               </header>
               <p className="kb-blocked-reason">{c.blocked.reason}</p>
@@ -825,20 +821,17 @@ function CardDetail({
                   {c.blocked.url} ↗
                 </a>
               )}
-              <p className="kb-q-foot muted">
-                The card waits for something outside the board (CI, an API, a person); its agent clears the flag with
-                kanban_unblock once it is gone. Agents do not move it meanwhile.
-              </p>
+              <p className="kb-q-foot muted">{t("blocked.explain")}</p>
             </section>
           )}
 
           <Section
             icon={<KbIcon name="desc" />}
-            title="Description"
+            title={t("desc.title")}
             extra={
               desc == null && c.description?.trim() ? (
                 <button type="button" className="btn small kb-sec-act" onClick={() => setDesc(c.description ?? "")}>
-                  Edit
+                  {t("btn.edit")}
                 </button>
               ) : null
             }
@@ -858,25 +851,25 @@ function CardDetail({
                   dictate
                   dictateToggle={dictateDesc}
                   onDictatingChange={descDictatingChanged}
-                  ariaLabel="Description"
+                  ariaLabel={t("desc.title")}
                   rows={8}
                   autoFocus
                   onSubmit={() => void patch({ description: desc }).then((ok) => ok && setDesc(null))}
                   onCancel={() => setDesc(null)}
-                  placeholder="Markdown: **bold**, `code`, - lists, - [ ] tasks, @name"
+                  placeholder={t("desc.placeholder")}
                 />
                 <div className="kb-row">
                   <button
                     className="btn primary small"
                     disabled={busy || descDictating}
-                    title={descDictating ? "Stop the dictation first: its words are not final yet" : undefined}
+                    title={descDictating ? t("dialog.stopDictationFirst") : undefined}
                   >
-                    Save
+                    {t("btn.save")}
                   </button>
                   <button type="button" className="btn small" onClick={() => setDesc(null)}>
-                    Cancel
+                    {t("btn.cancel")}
                   </button>
-                  <span className="muted kb-hint">Ctrl+Enter save · Esc cancel</span>
+                  <span className="muted kb-hint">{t("desc.hint")}</span>
                 </div>
               </form>
             ) : c.description?.trim() ? (
@@ -885,7 +878,7 @@ function CardDetail({
               </div>
             ) : (
               <button type="button" className="kb-placeholder" onClick={() => setDesc("")}>
-                Add a more detailed description…
+                {t("desc.add")}
               </button>
             )}
           </Section>
@@ -895,15 +888,15 @@ function CardDetail({
           {(files.length > 0 || uploads.length > 0) && (
             <Section
               icon={<KbIcon name="clip" />}
-              title={`Attachments · ${files.length}`}
+              title={t("att.title", { count: files.length.toLocaleString(locale()) })}
               extra={
                 <button type="button" className="btn small kb-sec-act" onClick={() => picker.current?.click()}>
-                  Add
+                  {t("btn.add")}
                 </button>
               }
             >
               <UploadChips uploads={uploads} dismiss={(k) => setUploads((u) => u.filter((x) => x.key !== k))} />
-              <ul ref={attachmentsRef} className="kb-att-row" aria-label="Attachments, newest first">
+              <ul ref={attachmentsRef} className="kb-att-row" aria-label={t("att.listLabel")}>
                 {strip.map((a, i) => (
                   <AttachmentTile
                     key={a.id}
@@ -924,7 +917,7 @@ function CardDetail({
 
           <Section
             icon={<KbIcon name="activity" />}
-            title="Activity"
+            title={t("activity.title")}
             extra={
               <button
                 type="button"
@@ -932,7 +925,7 @@ function CardDetail({
                 aria-pressed={!details}
                 onClick={() => setDetails(!details)}
               >
-                {details ? "Hide details" : "Show details"}
+                {details ? t("activity.hideDetails") : t("activity.showDetails")}
               </button>
             }
           >
@@ -943,7 +936,7 @@ function CardDetail({
               )}
               {live.error && (
                 <li className="kb-live-err">
-                  <span className="ag-err">live status: {live.error}</span>
+                  <span className="ag-err">{t("activity.liveError", { error: live.error })}</span>
                 </li>
               )}
               {comments.map((e) =>
@@ -958,7 +951,10 @@ function CardDetail({
                     <Avatar name={e.author} email={e.author} type={typeOf(e.author)} mood={moods.get(e.id)} />
                     <div className="kb-cbody">
                       <div className="kb-ameta">
-                        <b>{e.author}</b> <span className="kb-q-tag">{e.kind}</span>{" "}
+                        <b>{e.author}</b>{" "}
+                        <span className="kb-q-tag">
+                          {t(e.kind === "answer" ? "activity.answer" : "activity.question")}
+                        </span>{" "}
                         <span className="muted" title={e.at}>
                           {isoAt(e.at)}
                         </span>
@@ -978,7 +974,10 @@ function CardDetail({
                           <span
                             className={`kb-live-dot on t-${dots.get(e.id)?.tone}`}
                             title={`${dots.get(e.id)?.session} · ${dots.get(e.id)?.text}`}
-                            aria-label={`${dots.get(e.id)?.session} is ${dots.get(e.id)?.text}`}
+                            aria-label={t("activity.liveDot", {
+                              session: dots.get(e.id)?.session ?? "",
+                              state: dots.get(e.id)?.text ?? "",
+                            })}
                           />
                         )}
                         <AgentLinks who={e.author} card={c} links={data.session_links} />
@@ -986,8 +985,8 @@ function CardDetail({
                           {isoAt(e.at)}
                         </span>
                         {e.edited && (
-                          <span className="muted kb-edited" title={`edited ${isoAt(e.edited)}`}>
-                            (edited)
+                          <span className="muted kb-edited" title={t("activity.editedAt", { at: isoAt(e.edited) })}>
+                            {t("activity.edited")}
                           </span>
                         )}
                       </div>
@@ -1003,7 +1002,7 @@ function CardDetail({
                             value={editing.body}
                             onChange={(b) => setEditing({ id: e.id, body: b })}
                             onUpload={uploadFile}
-                            ariaLabel="Edit comment"
+                            ariaLabel={t("activity.editComment")}
                             rows={3}
                             autoFocus
                             onCancel={() => setEditing(null)}
@@ -1013,10 +1012,10 @@ function CardDetail({
                           />
                           <div className="kb-row">
                             <button className="btn primary small" disabled={busy}>
-                              Save
+                              {t("btn.save")}
                             </button>
                             <button type="button" className="btn small" onClick={() => setEditing(null)}>
-                              Cancel
+                              {t("btn.cancel")}
                             </button>
                           </div>
                         </form>
@@ -1032,12 +1031,12 @@ function CardDetail({
                             className="linklike"
                             onClick={() => setEditing({ id: e.id, body: e.body })}
                           >
-                            Edit
+                            {t("btn.edit")}
                           </button>
                           <span aria-hidden="true">·</span>
                           <ConfirmButton
-                            label="Delete"
-                            confirm="Delete comment?"
+                            label={t("btn.delete")}
+                            confirm={t("activity.deleteComment")}
                             onConfirm={() => void run(() => api.commentDelete(e.id))}
                           />
                         </div>
@@ -1078,13 +1077,14 @@ function CardDetail({
           <div ref={setDock} className="kb-comment-dock">
             {!c.owner_session && (
               <div className="kb-nolisten-warn" role="status">
-                <b>Nobody is listening: no session owns this card</b>
+                <b>{t("comment.nobodyListening")}</b>
                 <span>
-                  Comments reach no agent{c.assignee ? ` — ${c.assignee} is assigned but has no session` : ""}. Owner
-                  session:
+                  {c.assignee ? t("comment.reachNoAgentAssigned", { who: c.assignee }) : t("comment.reachNoAgent")}
                 </span>
                 <OwnerSelect card={c} data={data} busy={busy} run={run} id={id} />
-                {data.sessions_error && <span className="ag-err">sessions: {data.sessions_error}</span>}
+                {data.sessions_error && (
+                  <span className="ag-err">{t("comment.sessionsError", { error: data.sessions_error })}</span>
+                )}
               </div>
             )}
             <form
@@ -1103,9 +1103,9 @@ function CardDetail({
                   onUpload={uploadFile}
                   dictate
                   dictateToggle={dictateComment}
-                  ariaLabel="Comment"
+                  ariaLabel={t("comment.label")}
                   rows={2}
-                  placeholder="Write a comment… (markdown, @name)"
+                  placeholder={t("comment.placeholder")}
                   onSubmit={() => {
                     if (comment.trim()) void sendComment(comment, true);
                   }}
@@ -1116,13 +1116,9 @@ function CardDetail({
                     <button
                       className="btn primary small"
                       disabled={busy || commentDictating}
-                      title={
-                        commentDictating
-                          ? "Stop the dictation first: its words are not final yet"
-                          : "Post the comment; the card stays where it is and its owner is pinged"
-                      }
+                      title={commentDictating ? t("dialog.stopDictationFirst") : t("comment.postTitle")}
                     >
-                      Comment
+                      {t("comment.post")}
                     </button>
                     {actions.map((a) => (
                       <button
@@ -1130,39 +1126,41 @@ function CardDetail({
                         type="button"
                         className="btn small kb-comment-action"
                         disabled={busy || commentDictating}
-                        title={commentDictating ? "Stop the dictation first: its words are not final yet" : a.title}
+                        title={commentDictating ? t("dialog.stopDictationFirst") : a.title}
                         onClick={() => void sendComment(comment, true, a.move)}
                       >
                         {a.label}
                       </button>
                     ))}
-                    <span className="muted kb-hint">{commentDictating ? "stop the mic to send" : "Ctrl+Enter"}</span>
+                    <span className="muted kb-hint">
+                      {commentDictating ? t("comment.stopToSend") : t("comment.sendKey")}
+                    </span>
                   </div>
                 )}
               </div>
             </form>
             {delivered && (
               <p className={`kb-delivered${delivered.startsWith("none") ? " none" : ""}`} role="status">
-                last comment · {delivered}
+                {t("comment.delivered", { delivered })}
               </p>
             )}
           </div>
         </div>
 
-        <aside className="kb-side" aria-label="Card actions">
+        <aside className="kb-side" aria-label={t("side.label")}>
           <div className="kb-side-main">
             {data.links && data.links.length > 0 && (
               <>
-                <h4>Links · {data.links.length}</h4>
+                <h4>{t("side.links", { count: data.links.length.toLocaleString(locale()) })}</h4>
                 <CardLinks links={data.links} onUnassign={api.prUnassign ? unassignPr : undefined} />
               </>
             )}
-            <h4>Owner session</h4>
+            <h4>{t("side.ownerSession")}</h4>
             <OwnerPanel card={c} data={data} busy={busy} run={run} id={id} />
-            <h4>Add to card</h4>
+            <h4>{t("side.addToCard")}</h4>
             <SideBtn
               icon="user"
-              label="Members"
+              label={t("side.members")}
               on={panel === "members"}
               onClick={() => setPanel(panel === "members" ? null : "members")}
             />
@@ -1178,7 +1176,7 @@ function CardDetail({
             )}
             <SideBtn
               icon="tag"
-              label="Labels"
+              label={t("side.labels")}
               on={panel === "labels"}
               onClick={() => setPanel(panel === "labels" ? null : "labels")}
             />
@@ -1194,17 +1192,17 @@ function CardDetail({
             )}
             <SideBtn
               icon="check"
-              label="Checklist"
+              label={t("side.checklist")}
               on={panel === "checklist"}
               onClick={() => setPanel(panel === "checklist" ? null : "checklist")}
             />
-            <SideBtn icon="clip" label="Attach" onClick={() => picker.current?.click()} />
+            <SideBtn icon="clip" label={t("side.attach")} onClick={() => picker.current?.click()} />
             <input
               ref={picker}
               type="file"
               multiple
               hidden
-              aria-label="Attach files"
+              aria-label={t("side.attachFiles")}
               data-testid="attach-input"
               onChange={(e) => {
                 attachFiles(Array.from(e.target.files ?? []));
@@ -1219,7 +1217,7 @@ function CardDetail({
             )}
             <SideBtn
               icon="clock"
-              label="Due date"
+              label={t("side.dueDate")}
               on={panel === "due"}
               onClick={() => setPanel(panel === "due" ? null : "due")}
             />
@@ -1234,7 +1232,7 @@ function CardDetail({
             )}
             <SideBtn
               icon="cover"
-              label="Cover"
+              label={t("side.cover")}
               on={panel === "cover"}
               onClick={() => setPanel(panel === "cover" ? null : "cover")}
             />
@@ -1248,7 +1246,7 @@ function CardDetail({
                       className={`kb-swatch lc-${col}`}
                       aria-pressed={c.cover === col}
                       title={col}
-                      aria-label={`cover ${col}`}
+                      aria-label={t("side.coverColor", { color: col })}
                       onClick={() => void patch({ cover: col })}
                     />
                   ))}
@@ -1259,14 +1257,14 @@ function CardDetail({
                   disabled={!c.cover}
                   onClick={() => void patch({ cover: "" })}
                 >
-                  Remove cover
+                  {t("side.removeCover")}
                 </button>
               </div>
             )}
 
-            <h4>Actions</h4>
+            <h4>{t("side.actions")}</h4>
             <label className="kb-side-field">
-              <span id={`kb-prio-${id}`}>Priority</span>
+              <span id={`kb-prio-${id}`}>{t("side.priority")}</span>
               <Select
                 options={[{ value: "", label: "—" }, ...board.priorities.map((p) => ({ value: p, label: p }))]}
                 value={c.priority ?? ""}
@@ -1275,16 +1273,16 @@ function CardDetail({
                 disabled={busy}
               />
             </label>
-            <SideBtn icon="link" label={copied ?? "Copy link"} onClick={copyLink} />
+            <SideBtn icon="link" label={copied ?? t("side.copyLink")} onClick={copyLink} />
             <SideBtn
               icon="archive"
-              label={c.archived ? "Restore" : "Archive"}
+              label={c.archived ? t("side.restore") : t("side.archive")}
               onClick={() => void run(() => api.archive(id, !c.archived))}
             />
             {api.hold && !c.archived && (c.on_hold || !shape.rules.terminal.includes(c.column)) && (
               <SideBtn
                 icon="pause"
-                label={c.on_hold ? "Release hold" : "Put on hold"}
+                label={c.on_hold ? t("side.releaseHold") : t("side.putOnHold")}
                 on={!!c.on_hold}
                 onClick={() => {
                   const hold = api.hold;
@@ -1296,45 +1294,48 @@ function CardDetail({
               <p className="kb-side-meta muted kb-deps">
                 {c.parent && (
                   <>
-                    waits for{" "}
-                    <span className="kb-mention" data-card-id={c.parent} tabIndex={0}>
-                      card #{c.parent}
-                    </span>
-                    {c.blocked_by.length > 0 ? <b className="err"> · not done</b> : " · done"}
+                    {tx("side.waitsFor", {
+                      card: (
+                        <span className="kb-mention" data-card-id={c.parent} tabIndex={0}>
+                          {t("side.parentCard", { id: c.parent })}
+                        </span>
+                      ),
+                    })}
+                    {c.blocked_by.length > 0 ? <b className="err">{t("side.parentNotDone")}</b> : t("side.parentDone")}
                     <br />
                   </>
                 )}
-                {c.children > 0 && (
-                  <>
-                    {c.children} card{c.children === 1 ? "" : "s"} wait for this one
-                  </>
-                )}
+                {c.children > 0 && t("side.children", { n: c.children })}
               </p>
             )}
             <p className="kb-side-meta muted">
-              created {isoAt(c.created)} · {c.created_by}
+              {t("side.created", { at: isoAt(c.created), by: c.created_by })}
               <br />
-              updated {isoAt(c.updated)}
+              {t("side.updated", { at: isoAt(c.updated) })}
             </p>
           </div>
           {/* the actions that move the card: pinned to the bottom of the dialog's visible area at every scroll position
               (position: sticky in kanban.css), so the Approve step and the transitions never need looking for */}
-          <div ref={setActs} className="kb-side-acts" role="group" aria-label="Move the card">
+          <div ref={setActs} className="kb-side-acts" role="group" aria-label={t("move.label")}>
             {step && (
               <div className="kb-approve">
                 {c.approved ? (
                   <>
                     <p className="kb-approved-now">
-                      ✓ Approved by <b>{c.approved_by}</b> · {isoAt(c.approved)} — {approvedNext(step, colLabel)}
+                      {tx("move.approvedBy", {
+                        who: <b>{c.approved_by}</b>,
+                        at: isoAt(c.approved),
+                        next: approvedNext(step, colLabel),
+                      })}
                     </p>
                     <button
                       type="button"
                       className="btn small"
                       disabled={busy}
                       onClick={() => void run(() => api.approve(id, false))}
-                      title={`Withdraw: the card goes back to ${colLabel(step.from)}`}
+                      title={t("move.withdrawTitle", { column: colLabel(step.from) })}
                     >
-                      Withdraw approval
+                      {t("move.withdraw")}
                     </button>
                   </>
                 ) : (
@@ -1361,23 +1362,18 @@ function CardDetail({
                       >
                         <KbIcon name="skip" />
                         <span className="kb-force-txt">
-                          <b>Force</b>
-                          <small>skip CI</small>
+                          <b>{t("move.force")}</b>
+                          <small>{t("move.skipCi")}</small>
                         </span>
                       </button>
                     )}
                   </div>
                 )}
-                {!c.owner_session && !c.approved && (
-                  <p className="muted">no owner session — nobody will be pinged; set one above</p>
-                )}
+                {!c.owner_session && !c.approved && <p className="muted">{t("move.nobodyPinged")}</p>}
               </div>
             )}
-            <label
-              className="kb-side-field"
-              title={transitionMoves.length === 0 ? "no transition out of this column for you" : undefined}
-            >
-              <span id={`kb-list-${id}`}>Transition</span>
+            <label className="kb-side-field" title={transitionMoves.length === 0 ? t("move.noTransition") : undefined}>
+              <span id={`kb-list-${id}`}>{t("move.transition")}</span>
               <Select
                 options={moveOptions}
                 value={c.column}
@@ -1430,18 +1426,28 @@ function AttachmentTile({
   return (
     <li className={`kb-tile${latest ? " latest" : ""}`} data-attachment={a.id} title={meta}>
       {a.image ? (
-        <button type="button" className="kb-tile-img" onClick={open} aria-label={`Open ${a.filename}`}>
+        <button type="button" className="kb-tile-img" onClick={open} aria-label={t("att.open", { name: a.filename })}>
           <img src={a.url} alt={a.filename} loading="lazy" />
         </button>
       ) : a.video ? (
-        <button type="button" className="kb-tile-img kb-tile-video" onClick={open} aria-label={`Play ${a.filename}`}>
+        <button
+          type="button"
+          className="kb-tile-img kb-tile-video"
+          onClick={open}
+          aria-label={t("att.play", { name: a.filename })}
+        >
           <VideoThumb url={a.url} />
           <span className="kb-tile-play" aria-hidden="true">
             <KbIcon name="play" />
           </span>
         </button>
       ) : (
-        <a href={a.download_url} download className="kb-tile-img kb-tile-file" aria-label={`Download ${a.filename}`}>
+        <a
+          href={a.download_url}
+          download
+          className="kb-tile-img kb-tile-file"
+          aria-label={t("att.download", { name: a.filename })}
+        >
           <KbIcon name="file" />
           <b>{a.filename.split(".").pop()?.slice(0, 4)}</b>
         </a>
@@ -1450,21 +1456,21 @@ function AttachmentTile({
         <span className="kb-tile-name">{a.filename}</span>
         <span className="mono">{isoAt(a.created).slice(5)}</span>
         <span className="kb-tile-acts">
-          {latest && <span className="kb-tile-new">latest</span>}
+          {latest && <span className="kb-tile-new">{t("att.latest")}</span>}
           {comment != null && (
             <a
               href={`#${activityAnchorId(comment)}`}
               className="linklike"
-              title={`comment #${comment}`}
-              aria-label={`Show comment ${comment} for ${a.filename}`}
+              title={t("att.commentTitle", { id: comment })}
+              aria-label={t("att.showComment", { id: comment, name: a.filename })}
             >
-              comment
+              {t("att.comment")}
             </a>
           )}
           {!a.image && !a.video && (
             <ConfirmButton
               label="✕"
-              ariaLabel={`Delete ${a.filename}`}
+              ariaLabel={t("att.delete", { name: a.filename })}
               confirm={deleteConfirm(comment)}
               onConfirm={del}
             />
@@ -1503,7 +1509,7 @@ function VideoThumb({ url }: { url: string }) {
 
 // The delete confirm: a comment that shows the file keeps its markdown, so it shows a broken picture / link after — say so.
 function deleteConfirm(comment: number | undefined): string {
-  return comment == null ? "Delete?" : `Delete? comment #${comment} keeps a broken link`;
+  return comment == null ? t("att.deleteConfirm") : t("att.deleteBroken", { id: comment });
 }
 
 function Lightbox({
@@ -1513,7 +1519,7 @@ function Lightbox({
   video,
   onClose,
   onDelete,
-  deleteConfirm: confirmText = "Delete?",
+  deleteConfirm: confirmText,
 }: {
   url: string;
   name: string;
@@ -1557,15 +1563,21 @@ function Lightbox({
           )}
           <span className="spacer" />
           <a className="btn small" href={a ? a.download_url : `${url}/download`} download>
-            <KbIcon name="download" /> Download
+            <KbIcon name="download" /> {t("btn.download")}
           </a>
-          {onDelete && <ConfirmButton label="Delete" confirm={confirmText} onConfirm={onDelete} />}
+          {onDelete && (
+            <ConfirmButton
+              label={t("btn.delete")}
+              confirm={confirmText ?? t("att.deleteConfirm")}
+              onConfirm={onDelete}
+            />
+          )}
           <button
             ref={close}
             type="button"
             className="btn small"
             onClick={onClose}
-            aria-label={video ? "Close video" : "Close picture"}
+            aria-label={video ? t("att.closeVideo") : t("att.closePicture")}
           >
             ✕
           </button>
@@ -1613,10 +1625,10 @@ function ConfirmButton({
           onConfirm();
         }}
       >
-        Yes
+        {t("btn.yes")}
       </button>{" "}
       <button type="button" className="linklike" onClick={() => setAsk(false)}>
-        No
+        {t("btn.no")}
       </button>
     </span>
   );
@@ -1639,14 +1651,14 @@ function OwnerSelect({ card, data, busy, run, id }: OwnerProps) {
   const sessions = (data.project_sessions ?? []).filter((s) => ownerSessionAllowed(config.owner_sessions, s.name));
   return (
     <select
-      aria-label="Owner session"
+      aria-label={t("owner.label")}
       disabled={busy || !data.project_sessions}
       value={card.owner_session ?? ""}
       onChange={(e) => set(e.target.value)}
     >
-      <option value="">— no owner session —</option>
+      <option value="">{t("owner.none")}</option>
       {card.owner_session && !sessions.some((s) => s.name === card.owner_session) && (
-        <option value={card.owner_session}>{card.owner_session} (not in this project)</option>
+        <option value={card.owner_session}>{t("owner.notInProject", { session: card.owner_session })}</option>
       )}
       {sessions.map((s) => (
         <option key={`${s.socket}/${s.name}`} value={s.name}>
@@ -1666,21 +1678,18 @@ function OwnerPanel({ card, data, busy, run, id }: OwnerProps) {
     <div className="kb-owner-panel">
       {card.owner_session ? (
         <p className={`kb-owner-now${gone ? " gone" : ""}`}>
-          <b>{card.owner_session}</b>{" "}
-          {gone ? "· gone — the watchdog releases this card" : "· comments are typed into it"}
+          <b>{card.owner_session}</b> {gone ? t("owner.gone") : t("owner.typedInto")}
         </p>
       ) : null}
       {card.owner_session && !gone ? (
         <AgentLinks who={card.owner_session} card={card} links={data.session_links} />
       ) : null}
-      {card.owner_session ? null : <p className="muted">none — comments ping nobody</p>}
-      {data.sessions_error && <p className="ag-err">sessions: {data.sessions_error}</p>}
+      {card.owner_session ? null : <p className="muted">{t("owner.nobody")}</p>}
+      {data.sessions_error && <p className="ag-err">{t("comment.sessionsError", { error: data.sessions_error })}</p>}
       <OwnerSelect card={card} data={data} busy={busy} run={run} id={id} />
       {last && line && (
         <div className={`kb-ping p-${last.status}`}>
-          <span>
-            last ping ({last.reason}) · {line.text}
-          </span>
+          <span>{t("owner.lastPing", { reason: last.reason, line: line.text })}</span>
           <span className="muted">
             {isoAt(last.at)}
             {last.done_at ? ` → ${isoAt(last.done_at)}` : ""}
@@ -1711,7 +1720,7 @@ function MembersPanel({
   const typeOf = useFaceType(agents);
   const list = [me, ...candidates.filter((x) => x !== me)];
   return (
-    <div className="kb-panel" role="group" aria-label="Members">
+    <div className="kb-panel" role="group" aria-label={t("members.label")}>
       <ul className="kb-pick">
         {list.map((m) => (
           <li key={m}>
@@ -1739,17 +1748,17 @@ function MembersPanel({
         <input
           value={other}
           maxLength={80}
-          placeholder="other agent / session"
-          aria-label="Other assignee"
+          placeholder={t("members.otherPlaceholder")}
+          aria-label={t("members.otherLabel")}
           onChange={(e) => setOther(e.target.value)}
         />
         <button className="btn small" disabled={busy || !other.trim()}>
-          Assign
+          {t("members.assign")}
         </button>
       </form>
       {current && (
         <button type="button" className="btn small" disabled={busy} onClick={() => onPick(null)}>
-          Unassign
+          {t("members.unassign")}
         </button>
       )}
     </div>
@@ -1776,8 +1785,8 @@ function LabelsPanel({
   const [color, setColor] = useState<string | null>(null);
   const [edit, setEdit] = useState<BoardLabel | null>(null);
   return (
-    <div className="kb-panel" role="group" aria-label="Labels">
-      {board.labels.length === 0 && <p className="muted">0 labels on this board</p>}
+    <div className="kb-panel" role="group" aria-label={t("labels.label")}>
+      {board.labels.length === 0 && <p className="muted">{t("labels.none")}</p>}
       <ul className="kb-pick">
         {board.labels.map((l) =>
           edit?.id === l.id ? (
@@ -1785,7 +1794,7 @@ function LabelsPanel({
               <input
                 value={edit.name}
                 maxLength={40}
-                aria-label="Label name"
+                aria-label={t("labels.name")}
                 onChange={(e) => setEdit({ ...edit, name: e.target.value })}
               />
               <div className="kb-swatches">
@@ -1812,14 +1821,14 @@ function LabelsPanel({
                     )
                   }
                 >
-                  Save
+                  {t("btn.save")}
                 </button>
                 <button type="button" className="btn small" onClick={() => setEdit(null)}>
-                  Cancel
+                  {t("btn.cancel")}
                 </button>
                 <ConfirmButton
-                  label="Delete"
-                  confirm="From every card?"
+                  label={t("btn.delete")}
+                  confirm={t("labels.deleteConfirm")}
                   onConfirm={() => void run(() => api.labelDelete(l.id)).then(() => setEdit(null))}
                 />
               </div>
@@ -1841,7 +1850,7 @@ function LabelsPanel({
               <button
                 type="button"
                 className="btn small kb-ico-btn"
-                aria-label={`Edit label ${l.name}`}
+                aria-label={t("labels.edit", { name: l.name })}
                 onClick={() => setEdit(l)}
               >
                 ✎
@@ -1866,8 +1875,8 @@ function LabelsPanel({
         <input
           value={name}
           maxLength={40}
-          placeholder="New label"
-          aria-label="New label name"
+          placeholder={t("labels.newPlaceholder")}
+          aria-label={t("labels.newLabel")}
           onChange={(e) => setName(e.target.value)}
         />
         <div className="kb-swatches">
@@ -1884,7 +1893,7 @@ function LabelsPanel({
           ))}
         </div>
         <button className="btn small" disabled={busy || !name.trim() || !color}>
-          Create
+          {t("labels.create")}
         </button>
       </form>
     </div>
@@ -1892,25 +1901,25 @@ function LabelsPanel({
 }
 
 function ChecklistPanel({ busy, onAdd }: { busy: boolean; onAdd: (title: string) => void }) {
-  const [t, setT] = useState("Checklist");
+  const [name, setName] = useState(() => t("checklist.defaultTitle"));
   return (
     <form
       className="kb-panel"
       onSubmit={(e) => {
         e.preventDefault();
-        if (t.trim()) onAdd(t.trim());
+        if (name.trim()) onAdd(name.trim());
       }}
     >
       <input
         autoFocus
-        value={t}
+        value={name}
         maxLength={200}
-        aria-label="Checklist title"
-        onChange={(e) => setT(e.target.value)}
+        aria-label={t("checklist.titleLabel")}
+        onChange={(e) => setName(e.target.value)}
         onFocus={(e) => e.target.select()}
       />
-      <button className="btn primary small" disabled={busy || !t.trim()}>
-        Add
+      <button className="btn primary small" disabled={busy || !name.trim()}>
+        {t("btn.add")}
       </button>
     </form>
   );
@@ -1948,20 +1957,20 @@ function DuePanel({
         type="datetime-local"
         required
         value={v}
-        aria-label="Due date"
+        aria-label={t("due.label")}
         autoFocus
         onChange={(e) => setV(e.target.value)}
       />
       <label className="kb-check">
-        <input type="checkbox" checked={d} onChange={(e) => setD(e.target.checked)} /> complete
+        <input type="checkbox" checked={d} onChange={(e) => setD(e.target.checked)} /> {t("due.complete")}
       </label>
       {err && <span className="err">{err}</span>}
       <div className="kb-row">
         <button className="btn primary small" disabled={busy || !v}>
-          Save
+          {t("btn.save")}
         </button>
         <button type="button" className="btn small" disabled={busy || !due} onClick={onClear}>
-          Remove
+          {t("btn.remove")}
         </button>
       </div>
     </form>
@@ -1994,11 +2003,11 @@ function ChecklistView({
       extra={
         <span className="kb-sec-acts">
           <button type="button" className="btn small kb-sec-act" onClick={() => setRename(cl.title)}>
-            Rename
+            {t("checklist.rename")}
           </button>
           <ConfirmButton
-            label="Delete"
-            confirm="Delete checklist?"
+            label={t("btn.delete")}
+            confirm={t("checklist.deleteConfirm")}
             onConfirm={() => void run(() => api.checklistDelete(cl.id))}
           />
         </span>
@@ -2016,16 +2025,16 @@ function ChecklistView({
             autoFocus
             value={rename}
             maxLength={200}
-            aria-label="Checklist title"
+            aria-label={t("checklist.titleLabel")}
             onChange={(e) => setRename(e.target.value)}
             onKeyDown={(e) => e.key === "Escape" && setRename(null)}
           />
           <button className="btn primary small" disabled={busy}>
-            Save
+            {t("btn.save")}
           </button>
         </form>
       )}
-      <div className="kb-progress" aria-label={`${done} of ${cl.items.length} done`}>
+      <div className="kb-progress" aria-label={t("checklist.progress", { done, total: cl.items.length })}>
         <span className="mono">{pct}%</span>
         <meter
           min={0}
@@ -2041,7 +2050,7 @@ function ChecklistView({
               type="checkbox"
               checked={i.done}
               disabled={busy}
-              aria-label={`done: ${i.body}`}
+              aria-label={t("checklist.itemDone", { item: i.body })}
               onChange={(e) => void run(() => api.itemUpdate(i.id, { done: e.target.checked }))}
             />
             {edit?.id === i.id ? (
@@ -2055,7 +2064,7 @@ function ChecklistView({
                 <MarkdownEditor
                   value={edit.body}
                   onChange={(b) => setEdit({ id: i.id, body: b })}
-                  ariaLabel="Item"
+                  ariaLabel={t("checklist.item")}
                   rows={2}
                   inline
                   autoFocus
@@ -2066,10 +2075,10 @@ function ChecklistView({
                 />
                 <div className="kb-row">
                   <button className="btn primary small" disabled={busy}>
-                    Save
+                    {t("btn.save")}
                   </button>
                   <button type="button" className="btn small" onClick={() => setEdit(null)}>
-                    Cancel
+                    {t("btn.cancel")}
                   </button>
                   <button
                     type="button"
@@ -2077,11 +2086,11 @@ function ChecklistView({
                     disabled={busy}
                     onClick={() => void run(() => api.itemConvert(i.id))}
                   >
-                    Convert to card
+                    {t("checklist.convert")}
                   </button>
                   <ConfirmButton
-                    label="Delete"
-                    confirm="Delete item?"
+                    label={t("btn.delete")}
+                    confirm={t("checklist.deleteItem")}
                     onConfirm={() => void run(() => api.itemDelete(i.id))}
                   />
                 </div>
@@ -2091,7 +2100,9 @@ function ChecklistView({
                 type="button"
                 className="kb-item-body"
                 onClick={() => setEdit({ id: i.id, body: i.body })}
-                title={i.done_by ? `done by ${i.done_by} ${isoAt(i.done_at)}` : "edit"}
+                title={
+                  i.done_by ? t("checklist.doneBy", { who: i.done_by, at: isoAt(i.done_at) }) : t("checklist.edit")
+                }
               >
                 <Html html={i.body_html} className="md kb-inline" />
               </button>
@@ -2101,7 +2112,7 @@ function ChecklistView({
       </ul>
       {adding == null ? (
         <button type="button" className="btn small" onClick={() => setAdding("")}>
-          Add an item
+          {t("checklist.addItem")}
         </button>
       ) : (
         <form
@@ -2115,8 +2126,8 @@ function ChecklistView({
             autoFocus
             rows={2}
             value={adding}
-            placeholder="Add an item (markdown) — Enter adds, Shift+Enter new line"
-            aria-label="New checklist item"
+            placeholder={t("checklist.newPlaceholder")}
+            aria-label={t("checklist.newLabel")}
             onChange={(e) => setAdding(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
@@ -2127,10 +2138,10 @@ function ChecklistView({
           />
           <div className="kb-row">
             <button className="btn primary small" disabled={busy || !adding.trim()}>
-              Add
+              {t("btn.add")}
             </button>
             <button type="button" className="btn small" onClick={() => setAdding(null)}>
-              Cancel
+              {t("btn.cancel")}
             </button>
           </div>
         </form>

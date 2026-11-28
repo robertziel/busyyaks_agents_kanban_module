@@ -5,6 +5,7 @@
 // finishes later does nothing visible.
 import { useEffect, useRef, useState } from "react";
 import { errMsg } from "../api";
+import { t } from "../i18n/card";
 import {
   composeDictation,
   openMic,
@@ -76,14 +77,14 @@ export function useDictation({ dictation, text, setText, onDone }: Options): Fie
         if (!current()) return;
         rec.current = null;
         setPhase("idle");
-        setError(`Couldn't transcribe: ${errMsg(err)}`);
+        setError(t("mic.transcribeFailed", { error: errMsg(err) }));
         return;
       }
       if (!current()) return;
       rec.current = null;
       setPhase("idle");
       if (!spoken.trim()) {
-        setError("Nothing heard.");
+        setError(t("mic.nothingHeard"));
         return;
       }
       const final = composeDictation(lead.current, "", spoken, "");
@@ -117,11 +118,7 @@ export function useDictation({ dictation, text, setText, onDone }: Options): Fie
     } catch (err) {
       if (!current()) return;
       const blocked = err instanceof Error && (err.name === "NotAllowedError" || err.name === "SecurityError");
-      setError(
-        blocked
-          ? "Microphone blocked — allow it for this site in the browser's site settings (the lock in the address bar)."
-          : `Microphone unavailable: ${errMsg(err)}`,
-      );
+      setError(blocked ? t("mic.blocked") : t("mic.unavailable", { error: errMsg(err) }));
       setPhase("idle");
     }
   };

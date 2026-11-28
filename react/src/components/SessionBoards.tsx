@@ -6,6 +6,7 @@
 // failed-start alert does. `focus` (a card's link: the host's ?session=&card=) marks that board and card and scrolls
 // the card into view.
 import { useEffect, useLayoutEffect, useRef } from "react";
+import { t } from "../i18n/board";
 import { isoAgo, isoAt, now } from "../lib/format";
 import { leftLabel, secondsLeft, sessionBoardLanes } from "../lib/sessionBoards";
 import { akTokens } from "../lib/theme";
@@ -29,7 +30,7 @@ export function SessionBoards({ data, nowS = now(), focus }: SessionBoardsProps)
   if (data.session_boards.length === 0) {
     return (
       <div ref={ref} className="ak-root ak-sb-empty">
-        0 session boards · archived after {data.idle_hours} h idle
+        {t("sessionBoards.none", { hours: data.idle_hours })}
       </div>
     );
   }
@@ -42,14 +43,18 @@ export function SessionBoards({ data, nowS = now(), focus }: SessionBoardsProps)
           <section
             key={b.slug}
             className={`ak-sb-board${focus?.session === b.session ? " ak-sb-focus" : ""}`}
-            aria-label={`session ${b.session}`}
+            aria-label={t("sessionBoards.aria", { session: b.session })}
           >
             <header className="ak-sb-head">
               <span className="ak-sb-session">{b.session}</span>
               <span className="ak-sb-meta">
                 {b.archived
-                  ? `archived ${isoAt(b.archived)}`
-                  : `${b.cards.length} cards · active ${isoAgo(b.last_activity)} ago · archives in ${leftLabel(left)}`}
+                  ? t("sessionBoards.archived", { at: isoAt(b.archived) })
+                  : t("sessionBoards.meta", {
+                      n: b.cards.length,
+                      ago: isoAgo(b.last_activity),
+                      left: leftLabel(left),
+                    })}
               </span>
             </header>
             <div className="ak-sb-lanes">

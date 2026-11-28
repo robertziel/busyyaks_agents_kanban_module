@@ -2,24 +2,35 @@
 // last picked per type. Every number comes from the engine's Api#launches — nothing is counted here.
 import type { BoardLead, Concurrency, LaunchFailure, LaunchType } from "../types";
 import { isoAt } from "./format";
+import { t as tr } from "../i18n/board";
+import { locale } from "./i18n";
 
 // null = may start; else the reason, worded like the engine's refusal (the server is the judge; this only greys the button).
 export function launchBlocked(t: LaunchType, conc: Concurrency | null, sessionsError: string | null): string | null {
-  if (sessionsError) return `sessions unknown: ${sessionsError}`;
-  if (!conc) return "sessions unknown";
-  if (t.under && !t.follows) return `no ${t.under} runs for this board — launch the ${t.under} first`;
+  if (sessionsError) return tr("launch.sessionsUnknownWhy", { error: sessionsError });
+  if (!conc) return tr("launch.sessionsUnknown");
+  if (t.under && !t.follows) return tr("launch.noLead", { lead: t.under });
   if (conc.max_sessions !== null && conc.running >= conc.max_sessions)
-    return `${conc.running}/${conc.max_sessions} sessions running — the host's cap`;
+    return tr("launch.hostCap", { running: conc.running, max: conc.max_sessions });
   if (t.max !== null && (t.running ?? 0) >= t.max)
-    return `${t.running}/${t.max} ${t.key} sessions running — this type's cap`;
+    return tr("launch.typeCap", { running: t.running ?? 0, max: t.max, type: t.key });
   if (t.max_per_project !== null && (t.running_here ?? 0) >= t.max_per_project)
-    return `${t.running_here}/${t.max_per_project} ${t.key} already runs for this project${t.sessions_here?.length ? `: ${t.sessions_here.join(", ")}` : ""}`;
+    return t.sessions_here?.length
+      ? tr("launch.projectCapWho", {
+          running: t.running_here ?? 0,
+          max: t.max_per_project,
+          type: t.key,
+          sessions: t.sessions_here.join(", "),
+        })
+      : tr("launch.projectCap", { running: t.running_here ?? 0, max: t.max_per_project, type: t.key });
   return null;
 }
 
 // Why the launcher menu is locked: "runs under the lead session g_r_teamlead (localclaude)" · null = free to pick.
 export function launcherLock(t: LaunchType): string | null {
-  return t.follows ? `runs under the ${t.follows.type} session ${t.follows.session} (${t.follows.launcher})` : null;
+  return t.follows
+    ? tr("launch.lock", { type: t.follows.type, session: t.follows.session, launcher: t.follows.launcher })
+    : null;
 }
 
 // "2 / 6 running" · "sessions unknown: launcher down"
@@ -27,11 +38,15 @@ export function capLine(
   conc: Concurrency | null,
   sessionsError: string | null,
 ): { text: string; tone: "ok" | "warn" | "bad" } {
-  if (sessionsError) return { text: `sessions unknown: ${sessionsError}`, tone: "bad" };
-  if (!conc) return { text: "sessions unknown", tone: "bad" };
-  if (conc.max_sessions === null) return { text: `${conc.running} running`, tone: "ok" };
+  if (sessionsError) return { text: tr("launch.sessionsUnknownWhy", { error: sessionsError }), tone: "bad" };
+  if (!conc) return { text: tr("launch.sessionsUnknown"), tone: "bad" };
+  const running = conc.running.toLocaleString(locale());
+  if (conc.max_sessions === null) return { text: tr("launch.running", { running }), tone: "ok" };
   const full = conc.running >= conc.max_sessions;
-  return { text: `${conc.running} / ${conc.max_sessions} running`, tone: full ? "warn" : "ok" };
+  return {
+    text: tr("launch.runningOfCap", { running, max: conc.max_sessions.toLocaleString(locale()) }),
+    tone: full ? "warn" : "ok",
+  };
 }
 
 // The launcher to start a type with: its lead's while one runs (the engine refuses any other), else the
@@ -58,6 +73,8 @@ export const buttonText = (t: { label: string; launch_label?: string | null }): 
 // The board banner's "· <session> ended …" part: a session registered under an earlier session_name (old_name = the
 // name a launch gets now) is said as old, never shown as if it were today's lead.
 export function leadEnded(ended: NonNullable<BoardLead["ended"]>): string {
-  const name = ended.old_name ? `${ended.session} (old name · a launch now names it ${ended.old_name})` : ended.session;
-  return `${name} ended ${isoAt(ended.at)}${ended.reason ? ` (${ended.reason})` : ""}`;
+  const name = ended.old_name ? tr("lead.oldName", { session: ended.session, name: ended.old_name }) : ended.session;
+  return ended.reason
+    ? tr("lead.endedWhy", { session: name, at: isoAt(ended.at), reason: ended.reason })
+    : tr("lead.ended", { session: name, at: isoAt(ended.at) });
 }

@@ -8,6 +8,7 @@ import { useFetch } from "../lib/fetch";
 import { buttonText, capLine, launchBlocked, launcherLock, offered, pickLauncher } from "../lib/launch";
 import type { LaunchesData, LaunchResult } from "../types";
 import { Select } from "./Select";
+import { t as tr } from "../i18n/board";
 
 export type LaunchBarProps = {
   api: LaunchApi;
@@ -61,7 +62,7 @@ export function LaunchBar({
   if (error)
     return (
       <span className={`ak-launchbar ${className ?? ""}`}>
-        <span className="ak-cap bad">launches: {error.message}</span>
+        <span className="ak-cap bad">{tr("launch.loadError", { message: error.message })}</span>
       </span>
     );
   if (!data) return null;
@@ -89,7 +90,13 @@ export function LaunchBar({
         const blocked = launchBlocked(t, data.concurrency, data.sessions_error);
         const title =
           blocked ??
-          `start a ${t.key} session (${label})${lock ? ` — ${lock}` : ""}${t.takes.length ? ` — adopts ownerless cards in ${t.takes.join(", ")}` : ""}`;
+          [
+            tr("launch.start", { type: t.key, launcher: label }),
+            lock,
+            t.takes.length ? tr("launch.adopts", { columns: t.takes.join(", ") }) : null,
+          ]
+            .filter(Boolean)
+            .join(" — ");
         return (
           <span className="ak-launch" key={t.key} data-type={t.key}>
             <button
@@ -100,7 +107,7 @@ export function LaunchBar({
               onClick={() => void run(t.key, launcher)}
             >
               {busy === t.key ? (
-                "Launching…"
+                tr("launch.launching")
               ) : compact ? (
                 <>
                   <span aria-hidden="true">＋ </span>
@@ -123,7 +130,7 @@ export function LaunchBar({
                   align="end"
                   disabled={busy !== null || lock !== null}
                   className={`btn small ak-launch-menu${t.prompt ? " primary" : ""}`}
-                  ariaLabel={`${t.label} launcher`}
+                  ariaLabel={tr("launch.launcherMenu", { type: t.label })}
                 >
                   <span className="sel-label">{label}</span>
                   <span className="chev" aria-hidden="true" />
@@ -140,15 +147,12 @@ export function LaunchBar({
             className="ak-cap warn"
             key={`held-${t.key}`}
             data-held={t.key}
-            title={`${t.label} is held by this session — stop it to launch another`}
+            title={tr("launch.held", { type: t.label })}
           >
-            {t.label}: {t.sessions_here!.join(", ")}
+            {tr("launch.heldBy", { type: t.label, sessions: t.sessions_here!.join(", ") })}
           </span>
         ))}
-      <span
-        className={`ak-cap ${cap.tone}`}
-        title="registered agent sessions running on the host / the cap (concurrency.max_sessions)"
-      >
+      <span className={`ak-cap ${cap.tone}`} title={tr("launch.capTitle")}>
         {cap.text}
       </span>
       {err && <span className="ak-cap bad">{err}</span>}

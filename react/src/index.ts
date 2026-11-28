@@ -57,3 +57,19 @@ export * from "./lib/summary";
 export { useLiveRev, type LiveState } from "./lib/live";
 export { refreshOrThrow, useFetch, type Resource } from "./lib/fetch";
 export { ago, at, isoAgo, isoAt, initials, hue, now } from "./lib/format";
+export {
+  LOCALES,
+  LOCALE_NAMES,
+  isLocale,
+  locale,
+  setLocale,
+  messages,
+  catalogueProblems,
+  type Locale,
+  type Catalogue,
+  type Catalogues,
+  type Translation,
+  type Translator,
+  type Params,
+  type Plural,
+} from "./lib/i18n";

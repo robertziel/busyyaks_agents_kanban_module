@@ -1,9 +1,14 @@
 // Attachment helpers shared by the card dialog and the markdown editor. Pure: no DOM beyond DataTransfer reads.
+import { t } from "../i18n/card";
+import { locale } from "./i18n";
+
+const size = (v: number, digits: number) =>
+  v.toLocaleString(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
 
 export function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+  if (n < 1024) return t("att.bytes", { size: size(n, 0) });
+  if (n < 1024 * 1024) return t("att.kb", { size: size(n / 1024, 1) });
+  return t("att.mb", { size: size(n / 1024 / 1024, 1) });
 }
 
 // A drag carries files (not text or a link being dragged around the page).
@@ -30,7 +35,8 @@ export function pastedName(file: File, now: Date): string {
 }
 
 // The placeholder written into the text while a file uploads; replaced by the snippet (or removed on failure).
-export const placeholder = (name: string, key: number) => `![uploading ${name.replace(/[[\]]/g, "")} #${key}…]()`;
+export const placeholder = (name: string, key: number) =>
+  `![${t("att.uploading", { name: name.replace(/[[\]]/g, ""), key })}]()`;
 
 // Insert `snippet` at [start, end) as its own paragraph-ish chunk: a newline before unless at a line start, a newline
 // after unless one follows. → the new text and the caret after the snippet.

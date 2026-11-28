@@ -1,6 +1,7 @@
 // The card dialog's live agent line (SPEC § 9): what a session does now, worded from the host's SessionLive. Pure, so
 // the wording is tested without a DOM. A field the host could not read is left out, never guessed.
 import type { Card, ColumnTypeKey, SessionLive } from "../types";
+import { t } from "../i18n/board";
 import { moodOf, type Mood } from "./face";
 
 export type LiveLine = { text: string; tone: "working" | "blocked" | "idle" | "unknown"; running: boolean };
@@ -10,17 +11,17 @@ export function elapsed(s: number | null): string | null {
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   const sec = s % 60;
-  if (h) return `${h}h ${m}m`;
-  if (m) return `${m}m ${sec}s`;
-  return `${sec}s`;
+  if (h) return t("time.hoursMinutes", { h, m });
+  if (m) return t("time.minutesSeconds", { m, s: sec });
+  return t("time.seconds", { n: sec });
 }
 
 // the largest unit only: what a small label has room for ("44m", "2h", "42s")
 export function elapsedShort(s: number | null): string | null {
   if (s === null) return null;
-  if (s >= 3600) return `${Math.floor(s / 3600)}h`;
-  if (s >= 60) return `${Math.floor(s / 60)}m`;
-  return `${s}s`;
+  if (s >= 3600) return t("time.hours", { n: Math.floor(s / 3600) });
+  if (s >= 60) return t("time.minutes", { n: Math.floor(s / 60) });
+  return t("time.seconds", { n: s });
 }
 
 // A session's name as a small label shows it: the part that tells it from its neighbours. Sessions of one board start
@@ -54,39 +55,57 @@ const COMMENT_TOOL = /(?:^|·\s*)kanban_(?:comment|comment_edit|ask|attach|hando
 // "server · tool"), never the counters.
 export type LiveParts = LiveLine & { what: string; brief: string; meta: string[] };
 
+// a session state the host names, in words: the known ones translated, any other shown as the host wrote it
+export function stateWord(state: string): string {
+  switch (state) {
+    case "working":
+      return t("live.state.working");
+    case "blocked":
+      return t("live.state.blocked");
+    case "idle":
+      return t("live.state.idle");
+    case "finished":
+      return t("live.state.finished");
+    case "unknown":
+      return t("live.state.unknown");
+    default:
+      return state;
+  }
+}
+
 export function liveParts(l: SessionLive, cardId: number): LiveParts {
   if (l.state === "blocked") {
-    const what = "waiting for you (a dialog or question)";
-    return { what, brief: "needs you", meta: [], text: what, tone: "blocked", running: true };
+    const what = t("live.blocked");
+    return { what, brief: t("live.needsYou"), meta: [], text: what, tone: "blocked", running: true };
   }
   if (l.state !== "working") {
     const tone = l.state === "idle" || l.state === "finished" ? "idle" : "unknown";
-    const what = l.state === "unknown" ? "state unknown" : l.state;
-    return { what, brief: l.state, meta: [], text: what, tone, running: false };
+    const what = l.state === "unknown" ? t("live.stateUnknown") : stateWord(l.state);
+    return { what, brief: stateWord(l.state), meta: [], text: what, tone, running: false };
   }
   let what: string;
-  let brief: string = l.phase ?? "working";
-  if (l.phase === "thinking") what = "thinking…";
-  else if (l.phase === "writing") what = "writing…";
-  else if (l.phase === "subagents") what = "waiting for its subagents";
+  let brief: string = l.phase ? t(`live.phase.${l.phase}`) : t("live.state.working");
+  if (l.phase === "thinking") what = t("live.thinking");
+  else if (l.phase === "writing") what = t("live.writing");
+  else if (l.phase === "subagents") what = t("live.subagents");
   else if (l.phase === "background") {
     // its turn ended; what it started in the background runs and wakes it — waiting on its own work, not idle
-    what = l.background ? `waiting on ${l.background}` : "waiting on its background work";
+    what = l.background ? t("live.backgroundOn", { what: l.background }) : t("live.background");
     // the card face's tag has room for ~12em: the hourglass says waiting, the count what on (the tooltip says it whole)
-    brief = l.background ? `⏳ ${l.background}` : "⏳ waiting";
+    brief = l.background ? `⏳ ${l.background}` : t("live.backgroundBrief");
   } else if (l.phase === "tool") {
-    brief = l.tool ? l.tool.split("·").pop()!.trim() : "tool";
+    brief = l.tool ? l.tool.split("·").pop()!.trim() : t("live.phase.tool");
     if (l.tool && COMMENT_TOOL.test(l.tool))
       what =
         l.card === cardId
-          ? "writing a comment on this card"
+          ? t("live.commentHere")
           : l.card === null
-            ? "writing a comment"
-            : `writing a comment on card ${l.card}`;
-    else what = l.tool ? `running ${l.tool}` : "running a tool";
-  } else what = "working";
-  const meta = [elapsed(l.elapsed_s), l.tokens ? `${l.tokens} tokens` : null];
-  if (l.subagents) meta.push(`${l.subagents} subagent${l.subagents === 1 ? "" : "s"}`);
+            ? t("live.comment")
+            : t("live.commentOn", { card: l.card });
+    else what = l.tool ? t("live.runningTool", { tool: l.tool }) : t("live.runningATool");
+  } else what = t("live.state.working");
+  const meta = [elapsed(l.elapsed_s), l.tokens ? t("live.tokens", { tokens: l.tokens }) : null];
+  if (l.subagents) meta.push(t("live.subagentCount", { n: l.subagents }));
   const shown = meta.filter((b): b is string => !!b);
   return { what, brief, meta: shown, text: [what, ...shown].join(" · "), tone: "working", running: true };
 }
@@ -148,7 +167,7 @@ export function liveMoods(
 
 // what a screen reader announces for a live line: its tone in words, never the counter (it changes every poll)
 export function liveAnnounce(l: LiveLine): string {
-  return { working: "is working", blocked: "is waiting for you", idle: "is idle", unknown: "state unknown" }[l.tone];
+  return t(`live.announce.${l.tone}`);
 }
 
 // The board's working glow (SPEC § 9): the phase a card's OWNER session is in, read off the host's boardLive answer —
@@ -169,15 +188,8 @@ export function workingPhase(
 }
 
 // the face's words for it (title / aria): what the owner session does, never the counters
-const WORKING_WORDS: Record<WorkingPhase, string> = {
-  thinking: "thinking",
-  tool: "running a tool",
-  writing: "writing",
-  subagents: "waiting on its subagents",
-  background: "waiting on its background work",
-};
 export function workingWords(phase: WorkingPhase): string {
-  return WORKING_WORDS[phase];
+  return t(`live.working.${phase}`);
 }
 
 // The card face's status tag beside the assignee's face: what its OWNER session does now, in a word or two, read off
@@ -199,27 +211,43 @@ export function ownerStatus(
   if (!sessions || !s || !card.assignee || card.waiting_for_worker || column === "done" || column === "cancelled")
     return null;
   const l = sessions[s];
-  if (!l) return { text: "not running", tone: "unknown", title: `${s} is not running` };
+  if (!l) return { text: t("owner.notRunning"), tone: "unknown", title: t("owner.notRunningTitle", { session: s }) };
   if (l.state === "blocked")
-    return { text: "needs you", tone: "blocked", title: `${s} is stopped on a dialog or question` };
+    return { text: t("live.needsYou"), tone: "blocked", title: t("owner.blockedTitle", { session: s }) };
   if (l.state === "working") {
     const p = liveParts(l, -1);
     const time = elapsedShort(l.elapsed_s);
-    return { text: time ? `${p.brief} · ${time}` : p.brief, tone: "working", title: `${s}: ${p.text}` };
+    return {
+      text: time ? t("owner.workingFor", { what: p.brief, time }) : p.brief,
+      tone: "working",
+      title: t("owner.workingTitle", { session: s, what: p.text }),
+    };
   }
+  const state = stateWord(l.state);
   if (l.state === "idle" || l.state === "finished") {
     const why = (text: string, detail: string): OwnerStatus => ({
       text,
       tone: "wait",
-      title: `${s} is ${l.state} — ${detail}`,
+      title: t("owner.waitTitle", { session: s, state, detail }),
     });
     // a question open on the card needs the operator as much as a dialog on screen: red, like the card's needs-you
-    if (card.needs_operator)
-      return { ...why("waiting for your answer", "a question to you is open on the card"), tone: "blocked" };
-    if (card.gate_hold) return why("waiting for CI", card.gate_hold);
-    if (card.blocked) return why("blocked externally", card.blocked.reason ?? "waits for the world");
-    if (card.waiting) return why("waiting for you", "the card waits for your review");
-    return { text: l.state, tone: "idle", title: `${s} is ${l.state}${l.state_by ? ` (${l.state_by})` : ""}` };
+    if (card.needs_operator) return { ...why(t("owner.answer"), t("owner.answerDetail")), tone: "blocked" };
+    if (card.gate_hold) return why(t("owner.ci"), card.gate_hold);
+    if (card.blocked) return why(t("owner.blocked"), card.blocked.reason ?? t("owner.blockedDetail"));
+    if (card.waiting) return why(t("owner.review"), t("owner.reviewDetail"));
+    return {
+      text: state,
+      tone: "idle",
+      title: l.state_by
+        ? t("owner.isStateBy", { session: s, state, by: l.state_by })
+        : t("owner.isState", { session: s, state }),
+    };
   }
-  return { text: l.state, tone: "unknown", title: `${s}: ${l.state}${l.state_by ? ` (${l.state_by})` : ""}` };
+  return {
+    text: state,
+    tone: "unknown",
+    title: l.state_by
+      ? t("owner.stateBy", { session: s, state, by: l.state_by })
+      : t("owner.state", { session: s, state }),
+  };
 }

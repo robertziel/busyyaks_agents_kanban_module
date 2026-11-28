@@ -15,6 +15,7 @@
 // A failed pass is reported (onError) and the window is sent again on the next tick; stop() rejects when its final
 // pass fails, so the editor shows the server's reason instead of a silently shorter text.
 
+import { t } from "../i18n/card";
 import type { KeyCombo } from "./shortcut";
 
 export type SttWord = { word: string; start: number; end: number };
@@ -155,8 +156,7 @@ export function pcmToWav(samples: Float32Array, sampleRate = SAMPLE_RATE): Array
 
 // The browser's microphone at 16 kHz (rejects when there is none or permission is refused).
 export async function openMic(): Promise<MicCapture> {
-  if (!navigator.mediaDevices?.getUserMedia)
-    throw new Error("this browser gives no microphone access here (https or localhost only)");
+  if (!navigator.mediaDevices?.getUserMedia) throw new Error(t("mic.noAccess"));
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   const chunks: Float32Array[] = [];
   let ctx: AudioContext | null = null;

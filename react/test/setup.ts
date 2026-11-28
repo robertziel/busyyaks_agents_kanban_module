@@ -7,6 +7,11 @@ import { configure } from "@testing-library/react";
 // comes still fails, 2 s later.
 configure({ asyncUtilTimeout: 3000 });
 
+import { setLocale } from "../src/lib/i18n";
+
+// the host sets the operator's locale before the first render; the tests read English
+setLocale("en");
+
 // jsdom has no ResizeObserver and its <dialog> has no showModal/close: the board sizes its lists with the first and
 // opens the card modal with the second. Stubs, so the tests see the real components, not a branch written for them.
 class RO {

@@ -1,13 +1,15 @@
 // Time and avatar formatting the board uses (busyyaks's ERB helpers, ported; the same words in every host).
+import { t } from "../i18n/board";
+
 export const now = () => Math.floor(Date.now() / 1000);
 
 export function ago(ts: number | null | undefined, at = now()): string {
   if (ts == null) return "—";
   const d = at - ts;
-  if (d < 60) return `${d}s`;
-  if (d < 3600) return `${Math.floor(d / 60)}m`;
-  if (d < 86400) return `${Math.floor(d / 3600)}h`;
-  return `${Math.floor(d / 86400)}d`;
+  if (d < 60) return t("time.seconds", { n: d });
+  if (d < 3600) return t("time.minutes", { n: Math.floor(d / 60) });
+  if (d < 86400) return t("time.hours", { n: Math.floor(d / 3600) });
+  return t("time.days", { n: Math.floor(d / 86400) });
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");

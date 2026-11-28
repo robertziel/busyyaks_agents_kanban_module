@@ -10,6 +10,7 @@ import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } f
 import { createPortal } from "react-dom";
 import { errMsg } from "../api";
 import { useFaceType } from "../host";
+import { t } from "../i18n/card";
 import { dueLabel, dueState } from "../lib/board";
 import { isoAgo } from "../lib/format";
 import { toneClass } from "../lib/links";
@@ -179,7 +180,7 @@ function PeekBody({ id, read }: { id: number; read: Read }) {
       <div className="kb-peek-load" role="status">
         <p className="kb-peek-eyebrow">
           <span className="mono">#{id}</span>
-          <span>loading…</span>
+          <span>{t("peek.loading")}</span>
         </p>
         <i className="kb-peek-bone" />
         <i className="kb-peek-bone" />
@@ -205,7 +206,7 @@ function PeekBody({ id, read }: { id: number; read: Read }) {
         <p className="kb-peek-eyebrow">
           <span className="kb-peek-id mono">#{c.id}</span>
           <span className="kb-peek-project">{c.project}</span>
-          <span className="kb-peek-updated">updated {isoAgo(c.updated)} ago</span>
+          <span className="kb-peek-updated">{t("peek.updated", { ago: isoAgo(c.updated) })}</span>
         </p>
         <b className="kb-peek-title">{c.title}</b>
       </header>
@@ -214,20 +215,22 @@ function PeekBody({ id, read }: { id: number; read: Read }) {
           <i />
           {c.column_label ?? c.column}
         </span>
-        {c.archived && <span className="tag">archived</span>}
-        {c.needs_operator && <span className="kb-asked">? question for you</span>}
-        {c.blocked && <span className="kb-extblocked">blocked externally</span>}
+        {c.archived && <span className="tag">{t("peek.archived")}</span>}
+        {c.needs_operator && <span className="kb-asked">{t("peek.question")}</span>}
+        {c.blocked && <span className="kb-extblocked">{t("peek.blockedExternally")}</span>}
         {c.gate_hold && <span className="kb-held">⏳ {c.gate_hold}</span>}
         {c.progress_stale && <span className="kb-stale">⌛ {c.progress_stale}</span>}
         {c.waiting_for_worker &&
           (c.waiting_for_worker.stale ? (
             <span className="kb-stale">⌛ {c.waiting_for_worker.stale}</span>
           ) : (
-            <span className="kb-held kb-workerless">waiting for a worker</span>
+            <span className="kb-held kb-workerless">{t("peek.waitingForWorker")}</span>
           ))}
-        {c.blocked_by.length > 0 && <span className="kb-blocked">⧗ waits for #{c.blocked_by.join(", #")}</span>}
-        {c.approved && <span className="kb-approved">✓ approved</span>}
-        {c.review_round != null && <span className="kb-round">round {c.review_round}</span>}
+        {c.blocked_by.length > 0 && (
+          <span className="kb-blocked">{t("peek.waitsFor", { ids: `#${c.blocked_by.join(", #")}` })}</span>
+        )}
+        {c.approved && <span className="kb-approved">{t("peek.approved")}</span>}
+        {c.review_round != null && <span className="kb-round">{t("peek.round", { round: c.review_round })}</span>}
       </p>
       {c.blocked?.reason && (
         // what it waits for outside the board, as a box (a long reason reads as text, not as a wrapped pill)
@@ -245,7 +248,7 @@ function PeekBody({ id, read }: { id: number; read: Read }) {
       )}
       {(c.labels.length > 0 || prs.length > 0) && (
         <p className="kb-peek-refs">
-          {c.labels.length > 0 && <KbIcon name="tag" title="labels" />}
+          {c.labels.length > 0 && <KbIcon name="tag" title={t("peek.labels")} />}
           {c.labels.map((l) => (
             <span key={l} className="tag">
               {l}
@@ -253,15 +256,15 @@ function PeekBody({ id, read }: { id: number; read: Read }) {
           ))}
           {prs.slice(0, MAX_PRS).map((l) => (
             <span key={l.url} className="kb-peek-pr">
-              PR {l.label}
-              {(l.tags ?? []).map((t, i) => (
-                <span key={i} className={`kb-link-tag ${toneClass(t.tone)}`}>
-                  {t.text}
+              {t("peek.pr", { label: l.label })}
+              {(l.tags ?? []).map((tag, i) => (
+                <span key={i} className={`kb-link-tag ${toneClass(tag.tone)}`}>
+                  {tag.text}
                 </span>
               ))}
             </span>
           ))}
-          {prs.length > MAX_PRS && <span className="kb-peek-pr">+{prs.length - MAX_PRS} PRs</span>}
+          {prs.length > MAX_PRS && <span className="kb-peek-pr">{t("peek.morePrs", { n: prs.length - MAX_PRS })}</span>}
         </p>
       )}
       <footer className="kb-peek-foot kb-badges">
@@ -273,29 +276,29 @@ function PeekBody({ id, read }: { id: number; read: Read }) {
             </span>
           </span>
         ) : (
-          <span className="kb-peek-who">nobody on it</span>
+          <span className="kb-peek-who">{t("peek.nobody")}</span>
         )}
         {c.checklist_total > 0 && (
           <span className={c.checklist_done === c.checklist_total ? "kb-cl full" : "kb-cl"}>
-            <KbIcon name="check" title="checklist items done" />
+            <KbIcon name="check" title={t("peek.checklist")} />
             {c.checklist_done}/{c.checklist_total}
           </span>
         )}
         {c.comments > 0 && (
           <span>
-            <KbIcon name="comment" title="comments" />
+            <KbIcon name="comment" title={t("peek.comments")} />
             {c.comments}
           </span>
         )}
         {c.attachments.length > 0 && (
           <span>
-            <KbIcon name="clip" title="attachments" />
+            <KbIcon name="clip" title={t("peek.attachments")} />
             {c.attachments.length}
           </span>
         )}
         {due && (
           <span className={`kb-due d-${due.state}`}>
-            <KbIcon name="clock" title={c.due_done ? "due, complete" : "due"} />
+            <KbIcon name="clock" title={c.due_done ? t("peek.dueComplete") : t("peek.due")} />
             {due.label}
           </span>
         )}

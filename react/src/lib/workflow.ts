@@ -1,5 +1,6 @@
 // Pure helpers for the workflow editor: a transition's `from` as the editor's checkboxes (column keys in board order)
 // and back to the declared form the engine stores — "*" when every column is ticked, one key, else the list.
+import { t as tr } from "../i18n/board";
 import type { ApprovalStep, WorkflowTransition } from "../types";
 
 export const ANY = "*";
@@ -42,7 +43,7 @@ export function operatorMoves(ts: Out[], step: ApprovalStep | null = null, gated
     const value = free ? `${t.to}:free` : t.to;
     if (seen.has(value)) continue;
     seen.add(value);
-    const label = `${t.name} → ${t.to_label}${free ? " (CI not asked)" : ""}`;
+    const label = tr(free ? "workflow.moveFree" : "workflow.move", { name: t.name, column: t.to_label });
     moves.push({ value, label, move: { transition: t.name, column: t.to } });
   }
   return moves;
@@ -63,8 +64,8 @@ export function commentActions(ts: CommentOut[]): CommentAction[] {
     seen.add(key);
     out.push({
       key,
-      label: `Comment & ${t.name} → ${t.to_label}`,
-      title: `Post the comment and move the card along “${t.name}” to ${t.to_label}; its owner gets one ping with both`,
+      label: tr("workflow.commentAction", { name: t.name, column: t.to_label }),
+      title: tr("workflow.commentActionTitle", { name: t.name, column: t.to_label }),
       move: { transition: t.name, column: t.to },
     });
   }
@@ -89,26 +90,31 @@ export function stepAt(approvals: ApprovalStep[], gates: string[], column: strin
 // operator reads what the click starts; a final step merges; in place the card stays where it is.
 export function approveLabel(step: ApprovalStep, label: (k: string) => string, inPlace = false): string {
   const { name } = step;
-  if (step.final) return `✓ ${name} to merge`;
-  return inPlace ? `✓ ${name} in ${label(step.to)}` : `✓ ${name} → ${label(step.to)}`;
+  if (step.final) return tr("approve.final", { name });
+  return tr(inPlace ? "approve.inPlace" : "approve.to", { name, column: label(step.to) });
 }
 
 // The approve button's tooltip: where the card goes and what its agent is pinged to do — every column named off the board.
 export function approveTitle(step: ApprovalStep, label: (k: string) => string, inPlace = false): string {
   const { name } = step;
-  const where = inPlace ? `the card stays in ${label(step.to)}` : null;
-  if (step.final)
-    return `${name} for merge: ${where ?? `the card moves to ${label(step.to)}`}; the owner agent is pinged to merge it and move the card to ${label(step.then)}`;
-  return `${name}: ${where ?? `the card moves ${label(step.from)} → ${label(step.to)}`}; the owner agent is pinged to carry on${step.then ? ` and move the card to ${label(step.then)}` : ""}`;
+  const where = inPlace
+    ? tr("approve.where.stays", { column: label(step.to) })
+    : step.final
+      ? tr("approve.where.movesTo", { column: label(step.to) })
+      : tr("approve.where.moves", { from: label(step.from), to: label(step.to) });
+  if (step.final) return tr("approve.titleFinal", { name, where, then: label(step.then) });
+  return step.then
+    ? tr("approve.titleThen", { name, where, then: label(step.then) })
+    : tr("approve.title", { name, where });
 }
 
 // The Force button's tooltip: the same step, CI not asked — the agent is told to read the checks first.
 export function forceTitle(step: ApprovalStep, label: (k: string) => string): string {
-  return `${step.name} without asking CI (forced): the card moves on to ${label(step.to)} as Approve would, CI and the PR's state are not checked; the activity and the owner's ping say "forced: CI not asked", so the agent reads the PR's checks first`;
+  return tr("approve.forceTitle", { name: step.name, column: label(step.to) });
 }
 
 // After the approval: what its agent does next.
 export function approvedNext(step: ApprovalStep, label: (k: string) => string): string {
-  if (step.final) return `its agent merges and moves it to ${label(step.then)}`;
-  return `its agent carries on${step.then ? ` and moves it to ${label(step.then)}` : ""}`;
+  if (step.final) return tr("approve.nextFinal", { then: label(step.then) });
+  return step.then ? tr("approve.nextThen", { then: label(step.then) }) : tr("approve.next");
 }
