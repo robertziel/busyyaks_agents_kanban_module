@@ -265,6 +265,18 @@ export const en = {
   "menu.unassigned": "unassigned",
   "menu.add": "Add card {key}",
   "menu.collapse": "Collapse list",
+  // the column-mode switch in the board header (card 709)
+  "colmode.label": "Columns",
+  "colmode.open": "All open",
+  "colmode.openTitle": "Every column is open. Collapse one from its list menu.",
+  "colmode.click": "Open on click",
+  "colmode.clickTitle": "{columns} start narrow. Click one to open it; your choice is kept.",
+  "colmode.clickTitleNone":
+    "No column on this board starts narrow: every one is open until you click its strip or menu.",
+  "colmode.accordion": "One at a time",
+  "colmode.accordionTitle": "One column open, the rest narrow. Opening another folds the open one.",
+  "colmode.badStored": "Column mode: the stored value {value} is not a mode. Pick one.",
+  "colmode.pickFirst": "Pick a column mode first",
   "list.olderTitle": "Cards not updated for {hours} h",
   "list.older": "Load older · {n}",
   "backlog.taskTitle": "{file} — edit with the backlog CLI",

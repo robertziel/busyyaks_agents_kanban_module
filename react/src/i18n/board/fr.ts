@@ -265,6 +265,19 @@ export const fr: Translation<typeof en, "fr"> = {
   "menu.unassigned": "non assignées",
   "menu.add": "Ajouter une carte {key}",
   "menu.collapse": "Replier la liste",
+  "colmode.label": "Colonnes",
+  "colmode.open": "Toutes ouvertes",
+  "colmode.openTitle": "Chaque colonne est ouverte. Repliez-en une depuis le menu de sa liste.",
+  "colmode.click": "Ouvrir au clic",
+  "colmode.clickTitle":
+    "{columns} commencent étroites. Cliquez sur l’une d’elles pour l’ouvrir\u00a0; votre choix est conservé.",
+  "colmode.clickTitleNone":
+    "Sur ce tableau, aucune colonne ne commence étroite\u00a0: chacune reste ouverte jusqu’à ce que vous la repliiez.",
+  "colmode.accordion": "Une à la fois",
+  "colmode.accordionTitle":
+    "Une colonne ouverte, les autres étroites. Ouvrir une autre colonne replie celle qui est ouverte.",
+  "colmode.badStored": "Mode des colonnes\u00a0: la valeur enregistrée {value} n’est pas un mode. Choisissez-en un.",
+  "colmode.pickFirst": "Choisissez d’abord un mode des colonnes",
   "list.olderTitle": "Cartes non modifiées depuis {hours} h",
   "list.older": "Plus anciennes · {n}",
   "backlog.taskTitle": "{file} — à modifier avec la CLI backlog",

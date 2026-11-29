@@ -67,3 +67,16 @@ describe("the board header's grid", () => {
     expect(css.slice(from, to)).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i);
   });
 });
+
+// card 709: a strip tile's status is one line that ends in "…" when longer than the tile ("subagents", a tool name):
+// never a word cut without a mark; every strip has one width
+describe("the folded list's tiles", () => {
+  it("elide a long status with an ellipsis on one line; every strip has one width", () => {
+    const s = rule(".ak-root .kb-mini-s");
+    expect(s).toMatch(/white-space: nowrap/);
+    expect(s).toMatch(/overflow: hidden/);
+    expect(s).toMatch(/text-overflow: ellipsis/);
+    expect(s).not.toMatch(/line-clamp|anywhere|break-all/);
+    expect(rule(".ak-root .kb-col.collapsed", css.indexOf("card 709: every strip"))).toMatch(/width: 64px/);
+  });
+});

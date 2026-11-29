@@ -156,6 +156,7 @@ describe("the Workflow button's miniature", () => {
     expect(toolsEl.className).toBe("kb-tools");
     expect([...toolsEl.children].map((e) => e.className)).toEqual([
       "kb-live",
+      "kb-foldmode",
       "btn small",
       "btn small kb-wf-btn",
       "btn small kb-help",

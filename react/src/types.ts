@@ -64,6 +64,8 @@ export type ColumnType = {
   finishes: boolean;
   terminal: boolean;
   singleton: boolean;
+  // rarely touched (parked, done, cancelled; card 709): in the "open on click" column mode it starts as a narrow strip
+  quiet: boolean;
 };
 // AgentsKanban::Board#to_h — a project's board as declared: columns (key, label, type; order = board order) + transitions — no
 // graph position: the editor lays the graph out every time (SPEC § 2)

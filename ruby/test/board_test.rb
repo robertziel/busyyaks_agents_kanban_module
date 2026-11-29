@@ -117,6 +117,8 @@ class BoardTest < Minitest::Test
     assert_equal %w[done], T::ALL.select(&:finishes).map(&:key)
     assert_equal %w[done cancelled], T::ALL.select(&:terminal).map(&:key)
     assert_equal %w[queued done cancelled], T::ALL.select(&:singleton).map(&:key)
+    assert_equal %w[parked done cancelled], T::ALL.select(&:quiet).map(&:key)
+    assert(T.json.all? { |t| [true, false].include?(t[:quiet]) })
     assert_match(/unknown column type "x"/, assert_raises(Invalid) { T.fetch("x") }.message)
     assert_equal T.keys, T.json.map { |t| t[:key] }
     assert_equal({ "asks_operator" => nil, "handoff" => "gate", "approved" => "gate" }, T::LEGACY)
