@@ -4,6 +4,15 @@ All notable changes to busyyaks_agents_kanban_module are recorded here. The form
 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Column modes**: a three-icon switch in the board header — all open · open on click (columns of the new `quiet`
+  types — parked, done, cancelled — start as narrow strips) · one at a time. A folded list shows its cards as small
+  tiles (number, face, status); a tile's click opens the list and brings the card into view. Opening and folding
+  animate (none under reduced motion). The choice is kept per viewer.
+
 ## [0.3.1] - 2026-11-28
 
 Together with [busyyaks](https://github.com/robertziel/busyyaks) 0.3.1 (the two always carry the same version).

@@ -252,6 +252,18 @@ export const ja: Translation<typeof en, "ja"> = {
   "menu.unassigned": "未割り当て",
   "menu.add": "カードを追加 {key}",
   "menu.collapse": "リストを折りたたむ",
+  "colmode.label": "列",
+  "colmode.open": "すべて開く",
+  "colmode.openTitle": "すべての列が開いています。リストのメニューから列を折りたためます。",
+  "colmode.click": "クリックで開く",
+  "colmode.clickTitle": "{columns} は最初は細く表示されます。クリックすると開き、選択は保存されます。",
+  "colmode.clickTitleNone":
+    "このボードには最初から細く表示される列はありません。折りたたむまで、すべての列が開いています。",
+  "colmode.accordion": "一度に一つ",
+  "colmode.accordionTitle":
+    "開く列は一つだけで、残りは細く表示されます。別の列を開くと、開いていた列は折りたたまれます。",
+  "colmode.badStored": "列の表示モード: 保存された値 {value} はモードではありません。モードを選んでください。",
+  "colmode.pickFirst": "先に列の表示モードを選んでください",
   "list.olderTitle": "{hours} 時間更新のないカード",
   "list.older": "古いカード · {n}",
   "backlog.taskTitle": "{file} — backlog CLI で編集してください",

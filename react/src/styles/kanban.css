@@ -258,6 +258,45 @@
   gap: 6px;
   padding: 0 10px 0 2px;
 }
+/* the column modes (card 709): three square icon buttons in one pill, the chosen one filled */
+.ak-root .kb-head .kb-tools > .kb-foldmode {
+  display: inline-flex;
+  height: var(--kb-ctl);
+  padding: 2px;
+  box-sizing: border-box;
+  gap: 2px;
+  border-radius: var(--ak-radius-pill);
+  background: var(--ak-mat-fill-2);
+  box-shadow: inset 0 0 0 0.5px var(--ak-line-strong);
+}
+.ak-root .kb-foldmode > button {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--kb-ctl) - 4px);
+  height: 100%;
+  border-radius: var(--ak-radius-pill);
+  color: var(--ak-ink-faint);
+  cursor: pointer;
+}
+.ak-root .kb-foldmode > button:hover {
+  color: var(--ak-ink);
+}
+.ak-root .kb-foldmode > button[aria-pressed="true"] {
+  color: var(--ak-ink);
+  background: var(--ak-panel);
+  box-shadow: inset 0 0 0 0.5px var(--ak-line-strong);
+}
+.ak-root .kb-foldmode > button:focus-visible {
+  outline: 2px solid var(--ak-accent);
+  outline-offset: 1px;
+}
+.ak-root .kb-foldmode .ico {
+  width: 15px;
+  height: 15px;
+}
 /* narrow: one column in reading order — the summary, the filter, the tools one row at its end */
 @media (max-width: 760px) {
   .ak-root .kb-head {
@@ -588,6 +627,129 @@
 .ak-root .kb-col.collapsed {
   padding: 4px;
   width: 40px;
+}
+/* card 709: every strip one width — wide enough for a card's tile (number, face, one line of status) */
+.ak-root .kb-col.collapsed {
+  width: 64px;
+  box-sizing: border-box;
+  align-items: center;
+}
+/* card 709: a list that opens from a strip grows into place, one that folds narrows into its strip (FOLD_ANIM_MS) */
+.ak-root .kb-col.kb-unfold {
+  animation: kb-unfold 240ms ease-out;
+}
+.ak-root .kb-col.collapsed.kb-fold {
+  animation: kb-fold 240ms ease-out;
+}
+/* scale, not a width: a list's real width (a share of the board, most of a phone's screen) is never capped mid-way */
+@keyframes kb-unfold {
+  from {
+    transform: scaleX(0.25);
+    transform-origin: left center;
+    opacity: 0.4;
+  }
+  to {
+    transform: none;
+    transform-origin: left center;
+    opacity: 1;
+  }
+}
+@keyframes kb-fold {
+  from {
+    width: 160px;
+    opacity: 0.4;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ak-root .kb-col.kb-unfold,
+  .ak-root .kb-col.collapsed.kb-fold {
+    animation: none;
+  }
+}
+.ak-root .kb-mini-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0 0 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.ak-root .kb-mini {
+  border-radius: var(--ak-radius-band);
+  background: color-mix(in srgb, var(--kc, var(--ak-line-strong)) 10%, var(--ak-panel));
+  border-left: 4px solid var(--kc, var(--ak-line-strong));
+  box-shadow: inset 0 0 0 0.5px var(--ak-line-strong);
+}
+.ak-root .kb-mini.needs-you {
+  background: color-mix(in srgb, var(--ak-vivid-red) 9%, var(--ak-panel));
+  border-left-color: var(--ak-vivid-red);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ak-vivid-red) 70%, transparent);
+}
+.ak-root .kb-mini.agent-working {
+  border-left-color: var(--ak-working);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ak-working) 70%, transparent);
+}
+.ak-root .kb-mini > button {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 1px;
+  border-radius: inherit;
+}
+.ak-root .kb-mini > button:hover {
+  background: var(--ak-mat-fill);
+}
+.ak-root .kb-mini > button:focus-visible {
+  outline: 2px solid var(--ak-accent);
+  outline-offset: 1px;
+}
+.ak-root .kb-mini-id {
+  font-size: 9.5px;
+  line-height: 12px;
+  color: var(--ak-ink-dim);
+}
+.ak-root .kb-mini .avatar,
+.ak-root .kb-mini .ak-face {
+  width: 18px;
+  height: 18px;
+  font-size: 8px;
+}
+.ak-root .kb-mini-s {
+  max-width: 100%;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 12px;
+  padding: 0 1px;
+  letter-spacing: -0.02em;
+  border-radius: 6px;
+  /* one line: a status longer than the tile ends in "…" ("subagents" → "subage…", a tool name), never a word cut
+     without a mark; the tile's title carries the whole status */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ak-ink-dim);
+  box-sizing: border-box;
+}
+.ak-root .kb-mini-s.t-working {
+  color: var(--ak-working);
+  background: color-mix(in srgb, var(--ak-working) 14%, transparent);
+}
+.ak-root .kb-mini-s.t-blocked {
+  color: var(--ak-bad);
+  background: rgba(var(--ak-bad-rgb), 0.12);
+}
+.ak-root .kb-mini-s.t-wait {
+  color: var(--ak-warn);
+  background: rgba(var(--ak-warn-rgb), 0.14);
 }
 .ak-root .kb:has(.collapsed) {
   grid-auto-columns: auto;

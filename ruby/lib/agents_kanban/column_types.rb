@@ -33,7 +33,9 @@ module AgentsKanban
   # operator moves a card OUT — whatever the workflow says — and no agent works a card there: no claim, no spawn, no
   # adoption; agents may still create and move cards IN), agent_no_create, finishes
   # (a parent in it is done), terminal (the card's work is over: the owner watchdog leaves it alone, the review rounds
-  # stop counting), singleton (at most one column of the type per board: the rules that need ONE target).
+  # stop counting), singleton (at most one column of the type per board: the rules that need ONE target), quiet (a
+  # column people rarely touch: a viewer's board in "open on click" mode shows it as a narrow strip until it is
+  # clicked open — a view default only, no rule; card 709: parked, done, cancelled).
   #
   # Cross-cutting FLAGS on a card (needs_operator, blocked_external) are not types: a flagged card keeps its column.
   #
@@ -42,7 +44,7 @@ module AgentsKanban
   # #125: the terminal columns 24 h, the parked (backlog) columns a week, every other 72 h; a board's column may
   # override it (0 = never folded).
   module ColumnTypes
-    FLAGS = %i[waiting listened operator_only operator_exit agent_no_create finishes terminal singleton].freeze
+    FLAGS = %i[waiting listened operator_only operator_exit agent_no_create finishes terminal singleton quiet].freeze
     Type = Struct.new(:key, :label, :summary, :hide_after_hours, *FLAGS, keyword_init: true) do
       def to_h
         { key: key, label: label, summary: summary, hide_after_hours: hide_after_hours, **FLAGS.to_h { |f| [f, self[f]] } }
@@ -56,7 +58,7 @@ module AgentsKanban
                  "prioritises, claims or starts parked work); a card whose owner session is gone is released in place",
         waiting: false, listened: false, operator_only: false, operator_exit: true,
         agent_no_create: false, finishes: false, terminal: false,
-        singleton: false
+        singleton: false, quiet: true
       ),
       Type.new(
         key: "queued", label: "Queued", hide_after_hours: 72,
@@ -64,14 +66,14 @@ module AgentsKanban
                  "one session per card",
         waiting: false, listened: true, operator_only: false, operator_exit: false,
         agent_no_create: false, finishes: false, terminal: false,
-        singleton: true
+        singleton: true, quiet: false
       ),
       Type.new(
         key: "working", label: "Working", hide_after_hours: 72,
         summary: "a work column: listened; the first one is where the watchdog releases from and the idle watch looks",
         waiting: false, listened: true, operator_only: false, operator_exit: false,
         agent_no_create: false, finishes: false, terminal: false,
-        singleton: false
+        singleton: false, quiet: false
       ),
       Type.new(
         key: "review", label: "Review", hide_after_hours: 72,
@@ -79,7 +81,7 @@ module AgentsKanban
                  "are counted per column",
         waiting: false, listened: true, operator_only: false, operator_exit: false,
         agent_no_create: false, finishes: false, terminal: false,
-        singleton: false
+        singleton: false, quiet: false
       ),
       Type.new(
         key: "gate", label: "Gate", hide_after_hours: 72,
@@ -87,7 +89,7 @@ module AgentsKanban
                  "approves; an agent leaves only along a named transition once approved",
         waiting: true, listened: true, operator_only: true, operator_exit: false,
         agent_no_create: false, finishes: false, terminal: false,
-        singleton: false
+        singleton: false, quiet: false
       ),
       Type.new(
         key: "done", label: "Done", hide_after_hours: 24,
@@ -95,7 +97,7 @@ module AgentsKanban
                  "agents cannot create here",
         waiting: false, listened: false, operator_only: true, operator_exit: false,
         agent_no_create: true, finishes: true, terminal: true,
-        singleton: true
+        singleton: true, quiet: true
       ),
       Type.new(
         key: "cancelled", label: "Cancelled", hide_after_hours: 24,
@@ -103,7 +105,7 @@ module AgentsKanban
                  "create here",
         waiting: false, listened: false, operator_only: true, operator_exit: false,
         agent_no_create: true, finishes: false, terminal: true,
-        singleton: true
+        singleton: true, quiet: true
       ),
     ].each(&:freeze).freeze
     BY_KEY = ALL.to_h { |t| [t.key, t] }.freeze

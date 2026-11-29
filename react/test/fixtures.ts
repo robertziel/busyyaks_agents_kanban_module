@@ -33,6 +33,7 @@ export const TYPES: ColumnType[] = [
     finishes: false,
     terminal: false,
     singleton: false,
+    quiet: true,
   },
   {
     key: "queued",
@@ -47,6 +48,7 @@ export const TYPES: ColumnType[] = [
     finishes: false,
     terminal: false,
     singleton: true,
+    quiet: false,
   },
   {
     key: "working",
@@ -61,6 +63,7 @@ export const TYPES: ColumnType[] = [
     finishes: false,
     terminal: false,
     singleton: false,
+    quiet: false,
   },
   {
     key: "review",
@@ -75,6 +78,7 @@ export const TYPES: ColumnType[] = [
     finishes: false,
     terminal: false,
     singleton: false,
+    quiet: false,
   },
   {
     key: "gate",
@@ -89,6 +93,7 @@ export const TYPES: ColumnType[] = [
     finishes: false,
     terminal: false,
     singleton: false,
+    quiet: false,
   },
   {
     key: "done",
@@ -103,6 +108,7 @@ export const TYPES: ColumnType[] = [
     finishes: true,
     terminal: true,
     singleton: true,
+    quiet: true,
   },
   {
     key: "cancelled",
@@ -117,6 +123,7 @@ export const TYPES: ColumnType[] = [
     finishes: false,
     terminal: true,
     singleton: true,
+    quiet: true,
   },
 ];
 

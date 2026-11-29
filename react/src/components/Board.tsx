@@ -49,6 +49,16 @@ import { buttonText, leadEnded } from "../lib/launch";
 import { isoAgo, isoAt } from "../lib/format";
 import { useGlide } from "../lib/glide";
 import { foldSummary, type SumColumn } from "../lib/summary";
+import {
+  FOLD_MODES,
+  foldStore,
+  foldedKeys,
+  setFolded,
+  readFoldMode,
+  type StoredFoldMode,
+  type FoldMode,
+  type FoldState,
+} from "../lib/fold";
 import { noListener } from "../lib/listen";
 import { ownerStatus, workingPhase, workingWords, type OwnerStatus, type WorkingPhase } from "../lib/agentLive";
 import { faceType, moodOf } from "../lib/face";
@@ -71,7 +81,7 @@ import { HereNow } from "./Faces";
 import { BoardEditor } from "./BoardEditor";
 import { WorkflowMini } from "./WorkflowMini";
 import { CardDialog, PANELS, type Panel } from "./CardDialog";
-import { KbIcon } from "./KbIcon";
+import { KbIcon, type IconName } from "./KbIcon";
 import { Select } from "./Select";
 import { MicButton } from "./MicButton";
 import { useDictation } from "./useDictation";
@@ -107,6 +117,15 @@ function readStore<T>(k: string, empty: T): T {
     return v ? (JSON.parse(v) as T) : empty;
   } catch {
     return empty;
+  }
+}
+// the stored text itself (null = nothing stored, or storage refused: nothing can be read) — for a value that must be told
+// apart from a broken one, which readStore's parse would turn into "nothing stored"
+function readRaw(k: string): string | null {
+  try {
+    return window.localStorage.getItem(k);
+  } catch {
+    return null;
   }
 }
 function writeStore(k: string, v: unknown) {
@@ -175,7 +194,74 @@ export function Board({
   const [menuCol, setMenuCol] = useState<ColumnKey | null>(null);
   const [help, setHelp] = useState(false);
   const [workflowOpen, setWorkflowOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState<ColumnKey[]>(() => readStore(`kb-collapsed:${slug}`, []));
+  // which lists are strips (card 709, lib/fold.ts): the viewer's column mode (every board) + their clicks (per board)
+  const [storedMode, setStoredMode] = useState<StoredFoldMode>(() => readFoldMode(readRaw("kb-fold-mode")));
+  const foldMode = storedMode.mode; // null = the stored value is no mode (storedMode.bad): nothing folds until one is picked
+  const setFoldMode = (m: FoldMode) => {
+    setStoredMode({ mode: m, bad: null });
+    writeStore("kb-fold-mode", m);
+  };
+  const [fold, setFold] = useState<FoldState>(() => ({
+    collapsed: readStore<ColumnKey[]>(`kb-collapsed:${slug}`, []),
+    fold: readStore<Record<ColumnKey, boolean>>(`kb-fold:${slug}`, {}),
+    open: readStore<ColumnKey | null>(`kb-open:${slug}`, null),
+  }));
+  const foldCols = useMemo(() => (data ? data.columns.map((c) => ({ key: c.column, type: c.type })) : []), [data]);
+  const collapsed = useMemo(
+    () => (data && foldMode ? foldedKeys(foldMode, foldCols, data.board.types, fold) : []),
+    [data, foldCols, foldMode, fold],
+  );
+  // a list that folds or opens animates for FOLD_ANIM_MS (kanban.css kb-unfold / kb-fold; none under reduced motion):
+  // the keys whose state changed since the last render that had a board, kept until the animation ends
+  const [foldAnim, setFoldAnim] = useState<Record<ColumnKey, "fold" | "unfold">>({});
+  const prevCollapsed = useRef<ColumnKey[] | null>(null);
+  // the timer that ends the animation lives outside the effect: a board poll re-runs the effect (a new `collapsed`
+  // array) and must not cancel it — only a new change restarts it, and unmounting clears it
+  const foldAnimTimer = useRef<number | null>(null);
+  // a LAYOUT effect: its state update re-renders before the browser paints, so the first painted frame of a list that
+  // opens or folds already carries its animation class (a plain effect painted it once at its end state first)
+  useLayoutEffect(() => {
+    if (!data) return;
+    const prev = prevCollapsed.current;
+    prevCollapsed.current = collapsed;
+    if (!prev) return; // the first load moves nothing
+    const changed: Record<ColumnKey, "fold" | "unfold"> = {};
+    for (const c of data.columns) {
+      const was = prev.includes(c.column);
+      const is = collapsed.includes(c.column);
+      if (was !== is) changed[c.column] = is ? "fold" : "unfold";
+    }
+    if (!Object.keys(changed).length) return;
+    setFoldAnim(changed);
+    if (foldAnimTimer.current != null) window.clearTimeout(foldAnimTimer.current);
+    foldAnimTimer.current = window.setTimeout(() => {
+      foldAnimTimer.current = null;
+      setFoldAnim({});
+    }, FOLD_ANIM_MS);
+  }, [collapsed, data]);
+  useEffect(
+    () => () => {
+      if (foldAnimTimer.current != null) window.clearTimeout(foldAnimTimer.current);
+    },
+    [],
+  );
+  // a strip tile's click opens its list, then brings that card into view, focused and lit (card 709). Once the list
+  // is open the request ends whether or not the card is there (a poll moved or archived it, a filter or the older
+  // cards' fold hides it): it never fires later, somewhere else
+  const [reveal, setReveal] = useState<{ id: number; column: ColumnKey } | null>(null);
+  useEffect(() => {
+    if (reveal == null || collapsed.includes(reveal.column)) return; // its list has not opened yet
+    setReveal(null);
+    const el = root.current?.querySelector<HTMLElement>(
+      `.kb-col[data-col="${reveal.column}"] .kb-card[data-id="${reveal.id}"]`,
+    );
+    if (!el) return;
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    el.scrollIntoView?.({ behavior: still ? "auto" : "smooth", block: "nearest", inline: "nearest" });
+    el.focus({ preventScroll: true });
+    el.classList.add("kb-changed");
+    window.setTimeout(() => el.classList.remove("kb-changed"), 2200);
+  }, [reveal, collapsed]);
   const [names, setNames] = useState<boolean>(() => readStore("kb-label-names", false));
   const focusId = useRef<number | null>(null);
   const hoverId = useRef<number | null>(null);
@@ -411,9 +497,12 @@ export function Board({
     return act(id, () => api.move(id, position == null ? { column } : { column, position }));
   };
   const toggleCollapse = (k: ColumnKey) => {
-    const next = collapsed.includes(k) ? collapsed.filter((x) => x !== k) : [...collapsed, k];
-    setCollapsed(next);
-    writeStore(`kb-collapsed:${slug}`, next);
+    if (!data) throw new Error("kanban: a list was folded before the board loaded");
+    if (!foldMode) throw new Error("kanban: a list was folded with no column mode chosen (its Collapse is off then)");
+    const next = setFolded(foldMode, foldCols, data.board.types, fold, k, !collapsed.includes(k));
+    setFold(next);
+    const [key, value] = foldStore(foldMode, slug, next);
+    writeStore(key, value);
   };
 
   // ── keyboard (document-level; never while typing, in a menu (a host's or the engine's) or with the card dialog open) ─────────────────
@@ -740,6 +829,16 @@ export function Board({
                 <i /> {t("head.presenceError")}
               </span>
             )}
+            {storedMode.bad !== null && (
+              <span className="kb-live bad kb-foldmode-bad" role="status">
+                <i /> {t("colmode.badStored", { value: storedMode.bad === "" ? '""' : storedMode.bad.slice(0, 40) })}
+              </span>
+            )}
+            <FoldSwitch
+              mode={foldMode}
+              onMode={setFoldMode}
+              quiet={columns.filter((c) => board.types.find((x) => x.key === c.type)?.quiet).map((c) => c.label)}
+            />
             <button
               type="button"
               className="btn small"
@@ -881,7 +980,7 @@ export function Board({
                 return (
                   <section
                     key={col.column}
-                    className={`kb-col collapsed kb-c-${col.column}${over && over.col === col.column ? " over" : ""}`}
+                    className={`kb-col collapsed kb-c-${col.column}${over && over.col === col.column ? " over" : ""}${foldAnim[col.column] === "fold" ? " kb-fold" : ""}`}
                     data-col={col.column}
                     aria-label={t("list.collapsed", { column: col.label })}
                     onDragOver={onDragOverCollapsed(col.column)}
@@ -901,12 +1000,29 @@ export function Board({
                       <span>{col.label}</span>
                       <b>{col.cards.length}</b>
                     </button>
+                    {view.length > 0 && (
+                      <ol className="kb-mini-list" aria-label={col.label}>
+                        {view.map((c) => (
+                          <MiniCard
+                            key={c.id}
+                            card={c}
+                            working={workingPhase(c, col.type, working)}
+                            status={ownerStatus(c, col.type, working)}
+                            agents={data.agents}
+                            onOpen={() => {
+                              toggleCollapse(col.column);
+                              setReveal({ id: c.id, column: col.column });
+                            }}
+                          />
+                        ))}
+                      </ol>
+                    )}
                   </section>
                 );
               return (
                 <section
                   key={col.column}
-                  className={`kb-col kb-c-${col.column}`}
+                  className={`kb-col kb-c-${col.column}${foldAnim[col.column] === "unfold" ? " kb-unfold" : ""}`}
                   data-col={col.column}
                   aria-labelledby={`kb-h-${col.column}`}
                 >
@@ -940,10 +1056,14 @@ export function Board({
                           setMenuCol(null);
                           setAddCol(col.column);
                         }}
-                        onCollapse={() => {
-                          setMenuCol(null);
-                          toggleCollapse(col.column);
-                        }}
+                        onCollapse={
+                          foldMode
+                            ? () => {
+                                setMenuCol(null);
+                                toggleCollapse(col.column);
+                              }
+                            : null
+                        }
                       />
                     )}
                   </header>
@@ -1402,6 +1522,94 @@ function CardItem({
   );
 }
 
+// a card on a folded list's strip (card 709): its status colour, number, assignee's face and the owner's status in a
+// few words; a click opens its list and brings the card into view. The title says everything the strip has no room for.
+const FOLD_ANIM_MS = 240; // = kanban.css kb-unfold / kb-fold
+
+function MiniCard({
+  card: c,
+  working,
+  status,
+  agents,
+  onOpen,
+}: {
+  card: Card;
+  working: WorkingPhase | null;
+  status: OwnerStatus | null;
+  agents: Record<string, string> | undefined;
+  onOpen: () => void;
+}) {
+  const typeOf = useFaceType(agents);
+  const what = c.waiting ? t("live.needsYou") : (status?.text ?? null);
+  return (
+    <li
+      className={cardFaceClass(c, { dragging: false, busy: false, working: working !== null }).replace(
+        "kb-card",
+        "kb-mini",
+      )}
+    >
+      <button
+        type="button"
+        onClick={onOpen}
+        title={[`#${c.id} ${c.title}`, status?.title].filter(Boolean).join(" — ")}
+        aria-label={
+          c.waiting
+            ? t("card.ariaNeedsYou", { title: c.title, id: c.id })
+            : working
+              ? t("card.ariaWorking", { title: c.title, id: c.id, what: workingWords(working) })
+              : t("card.aria", { title: c.title, id: c.id })
+        }
+      >
+        <span className="mono kb-mini-id">#{c.id}</span>
+        {c.assignee && <Avatar name={c.assignee} email={c.assignee} type={typeOf(c.assignee)} />}
+        {what && <span className={`kb-mini-s t-${c.waiting ? "blocked" : (status?.tone ?? "idle")}`}>{what}</span>}
+      </button>
+    </li>
+  );
+}
+
+// the column modes (card 709): three icon buttons, one pressed; each names its mode (label) and explains it on hover
+// (title) and to a screen reader or keyboard user (aria-describedby: a title shows on neither focus nor touch)
+const FOLD_ICONS: Record<FoldMode, IconName> = { open: "colsOpen", click: "colsClick", accordion: "colsAccordion" };
+function FoldSwitch({
+  mode,
+  onMode,
+  quiet,
+}: {
+  mode: FoldMode | null;
+  onMode: (m: FoldMode) => void;
+  quiet: string[];
+}) {
+  const words: Record<FoldMode, [string, string]> = {
+    open: [t("colmode.open"), t("colmode.openTitle")],
+    click: [
+      t("colmode.click"),
+      quiet.length ? t("colmode.clickTitle", { columns: quiet.join(", ") }) : t("colmode.clickTitleNone"),
+    ],
+    accordion: [t("colmode.accordion"), t("colmode.accordionTitle")],
+  };
+  return (
+    <span className="kb-foldmode" role="group" aria-label={t("colmode.label")}>
+      {FOLD_MODES.map((m) => (
+        <button
+          key={m}
+          type="button"
+          aria-pressed={mode === m}
+          aria-label={words[m][0]}
+          aria-describedby={`kb-foldmode-${m}`}
+          title={`${words[m][0]} — ${words[m][1]}`}
+          onClick={() => onMode(m)}
+        >
+          <KbIcon name={FOLD_ICONS[m]} />
+          <span id={`kb-foldmode-${m}`} className="kb-sr-only">
+            {words[m][1]}
+          </span>
+        </button>
+      ))}
+    </span>
+  );
+}
+
 function ListMenu({
   stats,
   onAdd,
@@ -1410,7 +1618,7 @@ function ListMenu({
 }: {
   stats: [number, string][];
   onAdd: () => void;
-  onCollapse: () => void;
+  onCollapse: (() => void) | null; // null = off: no column mode is chosen (a stored value that is no mode)
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -1435,7 +1643,13 @@ function ListMenu({
       <button type="button" role="menuitem" onClick={onAdd}>
         {tx("menu.add", { key: <kbd>n</kbd> })}
       </button>
-      <button type="button" role="menuitem" onClick={onCollapse}>
+      <button
+        type="button"
+        role="menuitem"
+        onClick={onCollapse ?? undefined}
+        disabled={!onCollapse}
+        title={onCollapse ? undefined : t("colmode.pickFirst")}
+      >
         {t("menu.collapse")}
       </button>
     </div>

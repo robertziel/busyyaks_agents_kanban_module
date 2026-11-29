@@ -1202,6 +1202,229 @@ describe("Board", () => {
     window.localStorage.removeItem("kb-collapsed:g/r");
   });
 
+  // card 709: the column modes — a three-icon switch in the header, per viewer; each icon names + explains its mode
+  it("the column modes: all open · the quiet columns as strips until clicked · one column open at a time", async () => {
+    window.localStorage.clear();
+    const cards = [card({ id: 3, column: "doing", title: "Work" })];
+    const api = fakeApi(boardData(localV4, cards), cards);
+    const { container } = render(<Host api={api} />);
+    await screen.findByText("Work");
+    const strips = () => [...container.querySelectorAll<HTMLElement>(".kb-col.collapsed")].map((e) => e.dataset.col);
+    const group = screen.getByRole("group", { name: "Columns" });
+    const radio = (name: string) => within(group).getByRole("button", { name });
+    // nothing stored = all open, as before
+    expect(radio("All open").getAttribute("aria-pressed")).toBe("true");
+    expect(strips()).toEqual([]);
+    expect(radio("All open").title).toBe("All open — Every column is open. Collapse one from its list menu.");
+    // the explanation reaches a keyboard / screen-reader user too, not only a mouse hover
+    const describedBy = radio("One at a time").getAttribute("aria-describedby")!;
+    expect(document.getElementById(describedBy)!.textContent).toBe(
+      "One column open, the rest narrow. Opening another folds the open one.",
+    );
+    // the hover text names this board's quiet columns, read from the column types
+    expect(radio("Open on click").title).toBe(
+      "Open on click — Backlog, Done, Cancelled start narrow. Click one to open it; your choice is kept.",
+    );
+
+    fireEvent.click(radio("Open on click"));
+    expect(radio("Open on click").getAttribute("aria-pressed")).toBe("true");
+    expect(window.localStorage.getItem("kb-fold-mode")).toBe(JSON.stringify("click"));
+    expect(strips()).toEqual(["backlog", "done", "cancelled"]);
+    fireEvent.click(container.querySelector<HTMLElement>('.kb-col.collapsed[data-col="done"] .kb-expand')!);
+    expect(strips()).toEqual(["backlog", "cancelled"]);
+    expect(JSON.parse(window.localStorage.getItem("kb-fold:g/r")!)).toEqual({ done: false });
+
+    fireEvent.click(radio("One at a time"));
+    const all = localV4.shape.columns.map((c) => c.key);
+    expect(strips()).toEqual(all.filter((k) => k !== "todo"));
+    fireEvent.click(container.querySelector<HTMLElement>('.kb-col.collapsed[data-col="doing"] .kb-expand')!);
+    expect(strips()).toEqual(all.filter((k) => k !== "doing"));
+    expect(window.localStorage.getItem("kb-open:g/r")).toBe(JSON.stringify("doing"));
+
+    // each mode keeps its own choices: back to open on click, Done is still open there
+    fireEvent.click(radio("Open on click"));
+    expect(strips()).toEqual(["backlog", "cancelled"]);
+    fireEvent.click(radio("All open"));
+    expect(strips()).toEqual([]);
+    window.localStorage.clear();
+  });
+
+  // card 709: a folded list still shows its cards — compact tiles: status colour, #N, the assignee's face, a click opens it
+  it("a folded list shows each card as a tile that opens the card", async () => {
+    window.localStorage.clear();
+    window.localStorage.setItem("kb-collapsed:g/r", JSON.stringify(["doing", "done"]));
+    const cards = [
+      // updated apart: the board's default order (last modified first) puts #8 above #7
+      card({
+        id: 7,
+        column: "doing",
+        title: "Waits",
+        waiting: true,
+        assignee: "worker-a",
+        updated: new Date(Date.now() - 7200e3).toISOString(),
+      }),
+      card({ id: 8, column: "doing", title: "Plain", updated: new Date(Date.now() - 600e3).toISOString() }),
+      card({ id: 9, column: "todo", title: "Open list" }),
+    ];
+    const api = fakeApi(boardData(localV4, cards), cards);
+    const { container } = render(<Host api={api} />);
+    await screen.findByText("Open list");
+    const strip = container.querySelector<HTMLElement>('.kb-col.collapsed[data-col="doing"]')!;
+    // the strip lists the same cards as the open list would, in the same order
+    const tiles = [...strip.querySelectorAll<HTMLElement>("li.kb-mini")];
+    expect(tiles.map((li) => li.querySelector(".kb-mini-id")!.textContent)).toEqual(["#8", "#7"]);
+    const tile = (id: number) => tiles.find((li) => li.querySelector(".kb-mini-id")!.textContent === `#${id}`)!;
+    expect(tile(7).className).toContain("needs-you");
+    expect(tile(7).querySelector(".kb-mini-s")!.textContent).toBe("needs you");
+    expect(tile(7).querySelector(".ak-face")).not.toBeNull();
+    expect(tile(8).className).not.toContain("needs-you");
+    expect(tile(8).querySelector(".kb-mini-s")).toBeNull();
+    expect(tile(7).querySelector("button")!.title).toBe("#7 Waits");
+    // an empty folded list keeps the plain strip
+    expect(container.querySelector('.kb-col.collapsed[data-col="done"] .kb-mini-list')).toBeNull();
+    // a tile's click opens its list (the operator: "open column when clicked on ticket") and brings the card into
+    // view, focused and lit — it does not open the card dialog
+    fireEvent.click(within(tile(8)).getByRole("button", { name: "Plain — #8" }));
+    await waitFor(() => expect(container.querySelector('.kb-col.collapsed[data-col="doing"]')).toBeNull());
+    const opened = container.querySelector<HTMLElement>('.kb-col[data-col="doing"]')!;
+    expect(opened.className).toContain("kb-unfold");
+    const face = opened.querySelector<HTMLElement>('.kb-card[data-id="8"]')!;
+    await waitFor(() => expect(document.activeElement).toBe(face));
+    expect(face.className).toContain("kb-changed");
+    expect(api.calls).not.toContain("card 8");
+    expect(JSON.parse(window.localStorage.getItem("kb-collapsed:g/r")!)).toEqual(["done"]);
+    // the animation ends: the class leaves after FOLD_ANIM_MS, a board poll in between does not keep it
+    await waitFor(() =>
+      expect(container.querySelector('.kb-col[data-col="doing"]')!.className).not.toContain("kb-unfold"),
+    );
+    // folding it again narrows it into its strip
+    fireEvent.click(opened.querySelector<HTMLElement>(".kb-menu-btn")!);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Collapse list" }));
+    await waitFor(() =>
+      expect(container.querySelector('.kb-col.collapsed[data-col="doing"]')!.className).toContain("kb-fold"),
+    );
+    window.localStorage.clear();
+  });
+
+  // card 709 ("keep it for user"): what a viewer chose is read back on the next load — the mode and each mode's own choice
+  it("a reload restores the column mode and the lists the viewer opened or folded in it", async () => {
+    const strips = (c: HTMLElement) =>
+      [...c.querySelectorAll<HTMLElement>(".kb-col.collapsed")].map((e) => e.dataset.col);
+    const all = localV4.shape.columns.map((c) => c.key);
+    const cards = [card({ id: 3, column: "todo", title: "Loaded" })];
+    const load = async () => {
+      const r = render(<Host api={fakeApi(boardData(localV4, cards), cards)} />);
+      // the board has loaded (its card may sit in a strip: a tile, not its title)
+      await waitFor(() => expect(r.container.querySelector(".kb-col")).not.toBeNull());
+      return r;
+    };
+    window.localStorage.clear();
+    window.localStorage.setItem("kb-fold-mode", JSON.stringify("click"));
+    window.localStorage.setItem("kb-fold:g/r", JSON.stringify({ done: false, doing: true }));
+    let r = await load();
+    expect(screen.getByRole("button", { name: "Open on click" }).getAttribute("aria-pressed")).toBe("true");
+    expect(strips(r.container)).toEqual(["backlog", "doing", "cancelled"]);
+    r.unmount();
+
+    window.localStorage.setItem("kb-fold-mode", JSON.stringify("accordion"));
+    window.localStorage.setItem("kb-open:g/r", JSON.stringify("doing"));
+    r = await load();
+    expect(strips(r.container)).toEqual(all.filter((k) => k !== "doing"));
+    r.unmount();
+
+    window.localStorage.setItem("kb-fold-mode", JSON.stringify("open"));
+    window.localStorage.setItem("kb-collapsed:g/r", JSON.stringify(["todo"]));
+    r = await load();
+    expect(strips(r.container)).toEqual(["todo"]);
+    r.unmount();
+    window.localStorage.clear();
+  });
+
+  // card 709 (no fallback): a stored mode that is none of the three is said, never read as one; picking a mode clears it
+  it("a stored column mode that is no mode: no mode pressed, the board says so, nothing folds until one is picked", async () => {
+    window.localStorage.clear();
+    window.localStorage.setItem("kb-fold-mode", JSON.stringify("sideways"));
+    window.localStorage.setItem("kb-fold:g/r", JSON.stringify({}));
+    const cards = [card({ id: 3, column: "todo", title: "Loaded" })];
+    const { container } = render(<Host api={fakeApi(boardData(localV4, cards), cards)} />);
+    await screen.findByText("Loaded");
+    const group = screen.getByRole("group", { name: "Columns" });
+    expect(
+      within(group)
+        .getAllByRole("button")
+        .map((b) => b.getAttribute("aria-pressed")),
+    ).toEqual(["false", "false", "false"]);
+    expect(container.querySelector(".kb-foldmode-bad")!.textContent).toContain(
+      'Column mode: the stored value "sideways" is not a mode. Pick one.',
+    );
+    expect(container.querySelectorAll(".kb-col.collapsed")).toHaveLength(0);
+    // the list menu's Collapse is off until a mode is chosen
+    fireEvent.click(container.querySelector<HTMLElement>('.kb-col[data-col="todo"] .kb-menu-btn')!);
+    const collapse = screen.getByRole("menuitem", { name: "Collapse list" });
+    expect(collapse).toBeDisabled();
+    expect(collapse.title).toBe("Pick a column mode first");
+    fireEvent.click(within(group).getByRole("button", { name: "Open on click" }));
+    expect(container.querySelector(".kb-foldmode-bad")).toBeNull();
+    expect(window.localStorage.getItem("kb-fold-mode")).toBe(JSON.stringify("click"));
+    expect(container.querySelectorAll(".kb-col.collapsed").length).toBeGreaterThan(0);
+    window.localStorage.clear();
+  });
+
+  // card 709: stored text that is not JSON at all (a bare name, nothing) is no mode either — never read as "nothing stored"
+  it("a stored column mode that is not JSON is said too, not read as all open", async () => {
+    for (const raw of ["sideways", "accordion", ""]) {
+      window.localStorage.clear();
+      window.localStorage.setItem("kb-fold-mode", raw);
+      const cards = [card({ id: 3, column: "todo", title: "Loaded" })];
+      const r = render(<Host api={fakeApi(boardData(localV4, cards), cards)} />);
+      await screen.findByText("Loaded");
+      const group = screen.getByRole("group", { name: "Columns" });
+      expect(
+        within(group)
+          .getAllByRole("button")
+          .map((b) => b.getAttribute("aria-pressed")),
+      ).toEqual(["false", "false", "false"]);
+      expect(r.container.querySelector(".kb-foldmode-bad")!.textContent).toContain(
+        `Column mode: the stored value ${raw === "" ? '""' : raw} is not a mode. Pick one.`,
+      );
+      r.unmount();
+    }
+    window.localStorage.clear();
+  });
+
+  // card 709: a tile carries what its owner session does now — the words and the working colour
+  it("a strip tile shows its owner session's live status in words and in the working colour", async () => {
+    window.localStorage.clear();
+    window.localStorage.setItem("kb-collapsed:g/r", JSON.stringify(["doing"]));
+    const cards = [
+      card({ id: 31, column: "doing", title: "Thinks", owner_session: "s1", assignee: "worker-a" }),
+      card({ id: 32, column: "todo", title: "Open list" }),
+    ];
+    const api = fakeApi(boardData(localV4, cards), cards);
+    api.boardLive = () =>
+      Promise.resolve({
+        sessions: {
+          s1: {
+            state: "working",
+            phase: "thinking",
+            elapsed_s: 90,
+            tokens: null,
+            tool: null,
+            card: null,
+            subagents: null,
+          },
+        },
+      });
+    const { container } = render(<Host api={api} />);
+    await screen.findByText("Open list");
+    const tile = () => container.querySelector<HTMLElement>('.kb-col.collapsed[data-col="doing"] li.kb-mini')!;
+    await waitFor(() => expect(tile().querySelector(".kb-mini-s")).toHaveTextContent("thinking · 1m"));
+    expect(tile().querySelector(".kb-mini-s")).toHaveClass("t-working");
+    expect(tile()).toHaveClass("agent-working");
+    expect(tile().querySelector("button")!.title).toContain("#31 Thinks — ");
+    window.localStorage.clear();
+  });
+
   it("the edge step areas: shown on the side the lists can scroll toward, a click glides one list, off while dragging", async () => {
     const cards = [card({ id: 3, column: "doing", title: "Drag me" })];
     const api = fakeApi(boardData(coding, cards), cards);
