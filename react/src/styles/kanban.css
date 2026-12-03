@@ -4087,6 +4087,15 @@
   align-items: center;
   gap: 4px;
 }
+/* the host's mark for the launcher's harness (LaunchBar launcherIcon) */
+.ak-launch .ak-launch-icon {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 4px;
+}
+.ak-launch .ak-launch-menu .ak-launch-icon {
+  margin-right: 0;
+}
 .ak-launch .ak-launch-menu-wrap {
   display: inline-flex;
   align-items: stretch;

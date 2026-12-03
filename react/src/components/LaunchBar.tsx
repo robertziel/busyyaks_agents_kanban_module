@@ -2,7 +2,7 @@
 // one of the type's launchers — remembered per viewer and type), and the cap line "N / M running". Data and
 // verdicts come from the engine (api.launches / api.launch): a pill is greyed with the cap it hits, and the server's
 // refusal (422 with who runs) is shown verbatim — the bar counts nothing itself.
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { errMsg, type LaunchApi } from "../api";
 import { useFetch } from "../lib/fetch";
 import { buttonText, capLine, launchBlocked, launcherLock, offered, pickLauncher } from "../lib/launch";
@@ -17,6 +17,9 @@ export type LaunchBarProps = {
   className?: string;
   refreshEvery?: number; // ms; 0 = never
   compact?: boolean; // small "＋ Type" buttons for a host that puts the bar inside another section
+  // the host's mark for a launcher's kind (its harness: claude_code, hermes, codex, pi, opencode, …), drawn before
+  // the launcher's label in the pill and its menu; none = the label alone
+  launcherIcon?: (kind: string) => ReactNode;
 };
 
 function readKey(k: string): string | null {
@@ -41,6 +44,7 @@ export function LaunchBar({
   className,
   refreshEvery = 15_000,
   compact = false,
+  launcherIcon,
 }: LaunchBarProps) {
   const { data, error, reload } = useFetch<LaunchesData>(() => api.launches(slug), [api, slug]);
   const [busy, setBusy] = useState<string | null>(null);
@@ -86,7 +90,9 @@ export function LaunchBar({
         const key = `ak-launcher:${t.key}`;
         const lock = launcherLock(t);
         const launcher = lock ? pickLauncher(t, null) : (choice[t.key] ?? pickLauncher(t, readKey(key)));
-        const label = t.launchers.find((l) => l.key === launcher)?.label ?? launcher;
+        const current = t.launchers.find((l) => l.key === launcher);
+        const label = current?.label ?? launcher;
+        const icon = current && launcherIcon ? launcherIcon(current.kind) : null;
         const blocked = launchBlocked(t, data.concurrency, data.sessions_error);
         const title =
           blocked ??
@@ -106,6 +112,11 @@ export function LaunchBar({
               title={title}
               onClick={() => void run(t.key, launcher)}
             >
+              {icon && t.launchers.length <= 1 ? (
+                <span className="ak-launch-icon" aria-hidden="true">
+                  {icon}
+                </span>
+              ) : null}
               {busy === t.key ? (
                 tr("launch.launching")
               ) : compact ? (
@@ -121,7 +132,11 @@ export function LaunchBar({
             {t.launchers.length > 1 ? (
               <span className="ak-launch-menu-wrap" title={lock ?? undefined} data-locked={lock ? "" : undefined}>
                 <Select
-                  options={t.launchers.map((l) => ({ value: l.key, label: l.label }))}
+                  options={t.launchers.map((l) => ({
+                    value: l.key,
+                    label: l.label,
+                    icon: launcherIcon ? launcherIcon(l.kind) : undefined,
+                  }))}
                   value={launcher}
                   onChange={(v) => {
                     writeKey(key, v);
@@ -132,6 +147,11 @@ export function LaunchBar({
                   className={`btn small ak-launch-menu${t.prompt ? " primary" : ""}`}
                   ariaLabel={tr("launch.launcherMenu", { type: t.label })}
                 >
+                  {icon ? (
+                    <span className="ak-launch-icon" aria-hidden="true">
+                      {icon}
+                    </span>
+                  ) : null}
                   <span className="sel-label">{label}</span>
                   <span className="chev" aria-hidden="true" />
                 </Select>

@@ -327,7 +327,8 @@ module AgentsKanban
 
     # ── launches: the agent types, who runs now against the cap, and starting one ─────────────────
 
-    # {types: [{key, label, launchers: [{key, label}], model, takes (column types), max, max_per_project, running}],
+    # {types: [{key, label, launchers: [{key, label, kind, model}], model, takes (column types), max, max_per_project,
+    #  running}],
     #  concurrency, sessions_error}
     # — the Launch bar's data. The sessions port down: concurrency null + sessions_error (the bar says so; nothing is
     # launched then, since the cap cannot be checked).
@@ -339,7 +340,7 @@ module AgentsKanban
       types = @config.agent_types.map do |t|
         launchers = t.launchers.map do |k|
           l = @config.launcher(k)
-          { key: l.key, label: l.label, model: t.model_for(k) }
+          { key: l.key, label: l.label, kind: l.kind, model: t.model_for(k) }
         end
         here = conc && slug ? conc[:sessions].select { |x| x[:type] == t.key && x[:project] == slug } : nil
         lead = live && slug && t.under ? @store.running_lead(t.under, slug, live: live, grace: @grace) : nil

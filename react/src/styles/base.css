@@ -212,6 +212,12 @@
 .ak-root.menu .item[aria-selected="true"] {
   font-weight: 600;
 }
+/* an option's icon (the host's mark, e.g. a launcher's harness) before its label */
+.ak-root.menu .item .item-icon {
+  display: inline-flex;
+  vertical-align: -3px;
+  margin-right: 6px;
+}
 
 /* server-rendered markdown */
 .ak-root .md {
