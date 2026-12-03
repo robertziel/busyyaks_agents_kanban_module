@@ -125,7 +125,10 @@ module AgentsKanban
     PROMPT_VARS = %w[slug dir session agent type cards].freeze
     AGENT_NAME_VARS = %w[session slug type].freeze
     SESSION_NAME_VARS = %w[slug type].freeze
-    MODEL = /\A[A-Za-z0-9][A-Za-z0-9._:-]{0,80}\z/
+    # a model id as a harness takes it: `opus`, `qwen3.8:latest`, pi's / opencode's
+    # `provider/id[:thinking]` — never an option or a path
+    # (the first character is a letter or a digit)
+    MODEL = %r{\A[A-Za-z0-9][A-Za-z0-9._:/-]{0,80}\z}
     CONCURRENCY_KEYS = %w[max_sessions].freeze
     Concurrency = Struct.new(:max_sessions, keyword_init: true)
     HANDOFF_KEYS = %w[requires_pr_url requires_ci_url qa_min_chars ui_change_needs_screenshots].freeze

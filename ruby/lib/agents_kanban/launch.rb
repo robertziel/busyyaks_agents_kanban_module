@@ -50,6 +50,9 @@ module AgentsKanban
       def reserved = @model_flags + @prompt_flags + session_flags
       # true = the session must carry `--remote-control <session>` (a host checks it came up)
       def remote_control? = false
+      # true = the CLI takes no model flag: `words` passes none and the HOST hands `plan[:model]` over its own way
+      # (opencode: its per-run config)
+      def model_by_host? = false
       def session_flags = []
     end
 
@@ -82,7 +85,43 @@ module AgentsKanban
       end
     end
 
-    KINDS = [ClaudeCode.new, Hermes.new].to_h { |k| [k.key, k] }.freeze
+    # Codex CLI: `<command> <args> [-m M] <extra> [<prompt>]` — the prompt positional (it seeds the interactive
+    # session's first turn). No remote control here: the host checks the pane runs the command.
+    class Codex < Kind
+      def initialize = super("codex", model_flags: ["-m", "--model"], prompt_flags: [],
+                                      reserved_why: "Launch sets -m (the agent type's model)")
+
+      def words(base, model:, extra:, prompt:, **)
+        [*base, *(model ? ["-m", model] : []), *extra, *(prompt ? [prompt] : [])]
+      end
+    end
+
+    # Pi coding agent: `<command> <args> [--model M] <extra> [<prompt>]` — the prompt positional (interactive mode with
+    # an initial message); `--model` takes `provider/id` and an optional `:<thinking>`. No remote control.
+    class Pi < Kind
+      def initialize = super("pi", model_flags: ["--model"], prompt_flags: [],
+                                   reserved_why: "Launch sets --model (the agent type's model)")
+
+      def words(base, model:, extra:, prompt:, **)
+        [*base, *(model ? ["--model", model] : []), *extra, *(prompt ? [prompt] : [])]
+      end
+    end
+
+    # OpenCode: `<command> <args> <extra> [--prompt <prompt>]`. Its interactive TUI takes no model flag (measured on
+    # @opencode/cli 2.3.0: `--model` / `-m` exit 1, "Unrecognized flag"), so the model is the host's to pass, in the
+    # per-run config it hands the session (model_by_host?). No remote control.
+    class OpenCode < Kind
+      def initialize = super("opencode", model_flags: ["-m", "--model"], prompt_flags: ["--prompt"],
+                                         reserved_why: "Launch sets --prompt; the agent type's model goes in the host's " \
+                                                       "per-run config")
+      def model_by_host? = true
+
+      def words(base, extra:, prompt:, **)
+        [*base, *extra, *(prompt ? ["--prompt", prompt] : [])]
+      end
+    end
+
+    KINDS = [ClaudeCode.new, Hermes.new, Codex.new, Pi.new, OpenCode.new].to_h { |k| [k.key, k] }.freeze
 
     module_function
 

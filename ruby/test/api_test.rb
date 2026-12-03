@@ -320,6 +320,9 @@ class ApiTest < Minitest::Test
       [t[:key], t[:label], t[:launchers].map { |x| x[:key] }, t[:prompt], t[:running], t[:running_here]]
     end
     assert_equal types, got
+    # each launcher's kind: a host draws the harness beside its label
+    assert_equal [%w[fullclaude claude_code], %w[localclaude claude_code]],
+                 j[:types][0][:launchers].map { |x| x.values_at(:key, :kind) }
     assert_equal [6, 0, 6], j[:concurrency].values_at(:max_sessions, :running, :free)
     assert_nil j[:sessions_error]
     # a launch: registered + adopted BEFORE the host starts it, so the prompt names the cards

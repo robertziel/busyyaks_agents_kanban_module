@@ -15,7 +15,8 @@ import {
 import { createPortal } from "react-dom";
 import { akTokens } from "../lib/theme";
 
-export type Option = { value: string; label: string };
+// icon: drawn before the label in the menu (decorative: the label names the option)
+export type Option = { value: string; label: string; icon?: ReactNode };
 type Props = {
   options: Option[];
   value: string;
@@ -258,6 +259,11 @@ export function Select({
                   choose(i);
                 }}
               >
+                {o.icon ? (
+                  <span className="item-icon" aria-hidden="true">
+                    {o.icon}
+                  </span>
+                ) : null}
                 {o.label}
               </li>
             ))}

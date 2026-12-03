@@ -14,7 +14,7 @@ export type HostConfig = {
   launchers: {
     key: string;
     label: string;
-    kind: "claude_code" | "hermes";
+    kind: "claude_code" | "hermes" | "codex" | "pi" | "opencode";
     command: string;
     args: string[];
     via_shell: boolean;
@@ -151,7 +151,7 @@ export type AgentTypeConfig = {
 export type LaunchType = {
   key: string;
   label: string;
-  launchers: { key: string; label: string; model?: string | null }[];
+  launchers: { key: string; label: string; kind: string; model?: string | null }[];
   model: string | null | Record<string, string | null>;
   takes: ColumnTypeKey[];
   max: number | null;

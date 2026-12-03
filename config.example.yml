@@ -28,7 +28,13 @@ attachment_url_prefix: /api/attachments
 #                one effective name, Claude Code takes a repeated option's last value, measured on 2.1.317); args may
 #                set neither --model nor --remote-control
 #   hermes       Hermes Agent: `<command> <args> [-m M] [-q <prompt>]` (args: [chat]); no remote control; args may set
-#                none of -m/--model/-q/--query/--query-file WHAT is typed after the start and which model runs belong to the agent type below.
+#                none of -m/--model/-q/--query/--query-file
+#   codex        Codex CLI: `<command> <args> [-m M] [<prompt>]`; no remote control; args may not set -m/--model
+#   pi           Pi coding agent: `<command> <args> [--model M] [<prompt>]` (M may be provider/id[:thinking]); no remote
+#                control; args may not set --model
+#   opencode     OpenCode: `<command> <args> [--prompt <prompt>]`; its TUI has no model flag: the host passes the model
+#                in its per-run config; no remote control; args may set none of -m/--model/--prompt
+# WHAT is typed after the start and which model runs belong to the agent type below.
 # This example runs plain `claude` in Claude Code's default permission mode: every tool call the agent's settings
 # do not allow stops on a permission prompt, which the board turns into a question for the operator
 # (session_dialogs). Add more launchers as you need them, e.g.:

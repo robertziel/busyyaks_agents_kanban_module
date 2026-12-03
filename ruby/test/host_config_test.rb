@@ -149,10 +149,10 @@ class HostConfigTest < Minitest::Test
                  bad.(->(r) { r["launchers"][0]["args"] = ["--model", "x"] }))
     assert_match(/must not set --model=x/, bad.(->(r) { r["launchers"][0]["args"] = ["--model=x"] }))
     # kind: the CLI family, required, one of Launch::KINDS — no default
-    assert_match(/launchers\[fullclaude\].kind must be one of claude_code, hermes \(got nil\)/,
+    assert_match(/launchers\[fullclaude\].kind must be one of claude_code, hermes, codex, pi, opencode \(got nil\)/,
                  bad.(->(r) { r["launchers"][0]["kind"] = nil }))
-    assert_match(/kind must be one of claude_code, hermes \(got "codex"\)/,
-                 bad.(->(r) { r["launchers"][0]["kind"] = "codex" }))
+    assert_match(/kind must be one of claude_code, hermes, codex, pi, opencode \(got "gemini"\)/,
+                 bad.(->(r) { r["launchers"][0]["kind"] = "gemini" }))
     hermes = ->(args) { ->(r) { r["launchers"][0].merge!("kind" => "hermes", "args" => args) } }
     assert_match(/must not set -q: Launch sets -m \(the agent type's model\) and -q \(the prompt\)/,
                  bad.(hermes.(["chat", "-q", "x"])))
@@ -349,6 +349,59 @@ class HostConfigTest < Minitest::Test
     assert l.kind(cfg, "fullclaude").remote_control?
     plan = l.plan(cfg, type: "plain", launcher: "hermes", session: "s1", slug: "g/r")
     assert_equal ["hermes", false], plan.values_at(:kind, :remote_control)
+  end
+
+  # kind codex (Codex CLI) and pi (Pi coding agent): the model by their own flag, the prompt positional (the first
+  # turn of the interactive session), no remote control; neither flag may come from args or extra
+  def test_codex_and_pi_launchers_pass_model_and_prompt_their_own_way
+    r = raw
+    plain = r["agent_types"].find { |t| t["key"] == "plain" }
+    { "codex" => [], "pi" => [] }.each do |kind, args|
+      r["launchers"] << { "key" => kind, "label" => kind, "kind" => kind, "command" => kind, "args" => args,
+                          "via_shell" => false, }
+      plain["launchers"] += [kind]
+    end
+    plain["model"] = { "fullclaude" => nil, "localclaude" => nil, "codex" => "gpt-5.5", "pi" => "openai/gpt-5.5:high" }
+    cfg = C.new(r)
+    l = AgentsKanban::Launch
+    assert_equal ["codex", "-m", "gpt-5.5", "hi {there}"],
+                 l.argv(cfg, type: "plain", launcher: "codex", session: "s1", prompt: "hi {there}")
+    assert_equal ["pi", "--model", "openai/gpt-5.5:high", "--approve", "hi"],
+                 l.argv(cfg, type: "plain", launcher: "pi", session: "s1", extra: ["--approve"], prompt: "hi")
+    assert_equal %w[codex -m gpt-5.5], l.argv(cfg, type: "plain", launcher: "codex", session: "s1")
+    [["codex", ["-m", "x"]], ["codex", ["-mx"]], ["codex", ["--model=x"]], ["pi", ["--model", "x"]],
+     ["pi", ["--model=x"]],].each do |launcher, extra|
+      e = assert_raises(AgentsKanban::Invalid) { l.argv(cfg, type: "plain", launcher: launcher, session: "s1", extra: extra) }
+      assert_match(/extra must not set #{Regexp.escape(extra.first)}/, e.message)
+    end
+    %w[codex pi].each do |k|
+      refute l.kind(cfg, k).remote_control?
+      plan = l.plan(cfg, type: "plain", launcher: k, session: "s1", slug: "g/r")
+      assert_equal [k, false], plan.values_at(:kind, :remote_control)
+    end
+  end
+
+  # kind opencode (OpenCode): the prompt as --prompt; no model flag (its TUI has none): plan[:model] is the host's to
+  # pass in its per-run config — the argv never carries it, and args / extra may not set one
+  def test_an_opencode_launcher_passes_the_prompt_and_leaves_the_model_to_the_host
+    r = raw
+    r["launchers"] << { "key" => "oc", "label" => "oc", "kind" => "opencode", "command" => "opencode",
+                        "args" => ["--auto"], "via_shell" => false, }
+    plain = r["agent_types"].find { |t| t["key"] == "plain" }
+    plain["launchers"] += %w[oc]
+    plain["model"] = { "fullclaude" => nil, "localclaude" => nil, "oc" => "anthropic/claude-sonnet-5-5" }
+    cfg = C.new(r)
+    l = AgentsKanban::Launch
+    assert_equal ["opencode", "--auto", "--standalone", "--prompt", "/x hi"],
+                 l.argv(cfg, type: "plain", launcher: "oc", session: "s1", extra: ["--standalone"], prompt: "/x hi")
+    assert_equal %w[opencode --auto], l.argv(cfg, type: "plain", launcher: "oc", session: "s1")
+    %w[--prompt=x -m --model].each do |x|
+      assert_raises(AgentsKanban::Invalid) { l.argv(cfg, type: "plain", launcher: "oc", session: "s1", extra: [x, "y"]) }
+    end
+    assert l.kind(cfg, "oc").model_by_host?
+    refute l.kind(cfg, "fullclaude").model_by_host?
+    plan = l.plan(cfg, type: "plain", launcher: "oc", session: "s1", slug: "g/r")
+    assert_equal ["opencode", false, "anthropic/claude-sonnet-5-5"], plan.values_at(:kind, :remote_control, :model)
   end
 
   # The plan a host starts a session from, and the template rendering that never lets a {placeholder} through.

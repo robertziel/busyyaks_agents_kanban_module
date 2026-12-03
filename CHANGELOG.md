@@ -12,6 +12,10 @@ All notable changes to busyyaks_agents_kanban_module are recorded here. The form
   provider's logo as a compact button that opens it there. A click on a row the host marks `preview` opens the host's
   preview over the card (`<Board prPreview>`).
 - Card markdown renders in time linear in its length (an unclosed Slack-style fence was quadratic).
+- **More agent CLIs as launchers**: launcher kinds `codex` (Codex CLI: `-m <model>`, the prompt positional), `pi` (Pi:
+  `--model <provider/id>`, the prompt positional) and `opencode` (OpenCode: `--prompt <prompt>`; its TUI has no model
+  flag, so the host passes the model in its per-run config — `Kind#model_by_host?`). `Api#launches` lists each
+  launcher's `kind`; `LaunchBar` takes an optional `launcherIcon(kind)` slot (unset: the labels alone, as before).
 - **Column modes**: a three-icon switch in the board header — all open · open on click (columns of the new `quiet`
   types — parked, done, cancelled — start as narrow strips) · one at a time. A folded list shows its cards as small
   tiles (number, face, status); a tile's click opens the list and brings the card into view. Opening and folding

@@ -6,8 +6,8 @@ const type = (o: Partial<LaunchType> = {}): LaunchType => ({
   key: "lead",
   label: "Launch",
   launchers: [
-    { key: "a", label: "A" },
-    { key: "b", label: "B" },
+    { key: "a", label: "A", kind: "claude_code" },
+    { key: "b", label: "B", kind: "claude_code" },
   ],
   model: null,
   takes: ["working"],

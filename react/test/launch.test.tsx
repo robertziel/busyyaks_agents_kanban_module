@@ -18,8 +18,8 @@ const data = (running = 1, runningHere = 0): LaunchesData => ({
       key: "lead",
       label: "Launch",
       launchers: [
-        { key: "fullclaude", label: "fullclaude" },
-        { key: "localclaude", label: "localclaude" },
+        { key: "fullclaude", label: "fullclaude", kind: "claude_code" },
+        { key: "localclaude", label: "localclaude", kind: "claude_code" },
       ],
       model: null,
       takes: ["working"],
@@ -35,7 +35,7 @@ const data = (running = 1, runningHere = 0): LaunchesData => ({
     {
       key: "plain",
       label: "Plain",
-      launchers: [{ key: "fullclaude", label: "fullclaude" }],
+      launchers: [{ key: "fullclaude", label: "fullclaude", kind: "claude_code" }],
       model: null,
       takes: [],
       max: null,
@@ -84,7 +84,7 @@ describe("LaunchBar", () => {
     d.types.push({
       key: "worker",
       label: "Worker",
-      launchers: [{ key: "fullclaude", label: "fullclaude" }],
+      launchers: [{ key: "fullclaude", label: "fullclaude", kind: "claude_code" }],
       model: null,
       takes: [],
       max: null,
@@ -111,6 +111,38 @@ describe("LaunchBar", () => {
     expect(screen.getByRole("button", { name: "Plain" })).toBeEnabled();
     expect(screen.getByLabelText("Launch launcher")).toBeInTheDocument();
     expect(screen.queryByLabelText("Plain launcher")).toBeNull();
+  });
+
+  // the host's mark for each launcher's harness — in the menu half beside each option and the
+  // current choice, on the main button of a type with one launcher; decorative (the names stay the accessible names)
+  it("draws the host's harness mark for each launcher's kind", async () => {
+    const d = data();
+    d.types[0]!.launchers[1] = { key: "pi", label: "pi", kind: "pi" };
+    const kinds: string[] = [];
+    const icon = (kind: string) => {
+      kinds.push(kind);
+      return <i data-kind={kind} />;
+    };
+    render(<LaunchBar api={fakeApi(d)} slug="g/r" refreshEvery={0} launcherIcon={icon} />);
+    await screen.findByText("1 / 3 running");
+    expect(
+      document.querySelector('[data-type="lead"] .ak-launch-menu .ak-launch-icon [data-kind="claude_code"]'),
+    ).not.toBeNull();
+    expect(
+      document.querySelector('[data-type="plain"] .ak-launch-main .ak-launch-icon [data-kind="claude_code"]'),
+    ).not.toBeNull();
+    expect(document.querySelector('[data-type="lead"] .ak-launch-main .ak-launch-icon')).toBeNull();
+    expect(new Set(kinds)).toEqual(new Set(["claude_code", "pi"]));
+    expect(screen.getByRole("button", { name: "Plain" })).toBeEnabled();
+    fireEvent.click(screen.getByLabelText("Launch launcher"));
+    const option = await screen.findByRole("option", { name: "pi" });
+    expect(option.querySelector('.item-icon [data-kind="pi"]')).not.toBeNull();
+  });
+
+  it("without a host mark, the labels alone", async () => {
+    render(<LaunchBar api={fakeApi(data())} slug="g/r" refreshEvery={0} />);
+    await screen.findByText("1 / 3 running");
+    expect(document.querySelector(".ak-launch-icon")).toBeNull();
   });
 
   // the compact bar inside a host's sessions section
@@ -165,7 +197,7 @@ describe("LaunchBar", () => {
     d.types.push({
       key: "team",
       label: "Sub team",
-      launchers: [{ key: "fullclaude", label: "fullclaude" }],
+      launchers: [{ key: "fullclaude", label: "fullclaude", kind: "claude_code" }],
       model: null,
       takes: [],
       max: null,
@@ -190,8 +222,8 @@ describe("LaunchBar", () => {
       key: "team",
       label: "Sub team",
       launchers: [
-        { key: "fullclaude", label: "fullclaude" },
-        { key: "localclaude", label: "localclaude" },
+        { key: "fullclaude", label: "fullclaude", kind: "claude_code" },
+        { key: "localclaude", label: "localclaude", kind: "claude_code" },
       ],
       model: null,
       takes: [],
