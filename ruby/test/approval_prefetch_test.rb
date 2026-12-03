@@ -122,15 +122,17 @@ class ApprovalPrefetchTest < Minitest::Test
     assert_empty approval_ci.asked
   end
 
-  def test_the_agents_are_told_to_hand_off_on_green_ci
+  def test_the_agents_are_told_when_a_handoff_waits_for_ci
     policy = AgentsKanban::AttachmentPolicy.new(max_bytes: 1000, types: "image/png")
     att = AgentsKanban::Attachments.new(@m, root: Dir.mktmpdir, policy: policy)
     tools = AgentsKanban::Tools.new(store: @m, attachments: att, projects: ->(_s) {}, sessions: -> { [] },
                                     card_url: CARD_URL)
     handoff = tools.definitions.find { |d| d[:name] == "kanban_handoff" }[:description]
-    assert_includes handoff, "refused until that step's PR checks are read and green"
-    assert_includes tools.instructions, "A gate whose workflow waits for green CI refuses the handoff while the PR's " \
-                                        "checks are unread, pending or red"
+    assert_includes handoff, "taken when that step's PR checks are green or still running on the head handed over"
+    assert_includes handoff, "hand off again in place to re-pin the head"
+    assert_includes tools.instructions, "A gate whose workflow waits for green CI takes the handoff while the PR's CI " \
+                                        "still runs"
+    assert_includes tools.instructions, "refuses it while the checks are unread or red"
   end
 
   # an error that is not "cannot answer" (a host bug) refuses the handoff before anything is written: the agent's

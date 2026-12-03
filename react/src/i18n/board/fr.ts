@@ -393,7 +393,7 @@ export const fr: Translation<typeof en, "fr"> = {
   "editor.foldTitle":
     "Une carte non modifiée depuis autant d’heures est repliée derrière «\u00a0Plus anciennes\u00a0» · 0 = jamais",
   "editor.greenCiTitle":
-    "Activé\u00a0: la validation de sortie de ce gate, et une remise vers lui, attendent que les checks de la PR de la carte soient verts · Désactivé (par défaut)\u00a0: la CI n’est jamais consultée ici",
+    "Activé\u00a0: la validation de sortie de ce gate attend que les checks de la PR de la carte soient verts\u00a0; une remise vers lui n’attend que tant qu’ils sont non lus ou rouges (une CI en cours est acceptée, la carte attend en suspens) · Désactivé (par défaut)\u00a0: la CI n’est jamais consultée ici",
   "editor.greenCi": "Exige une CI verte",
   "editor.moved":
     "Déplacé pour cette session\u00a0; Auto-disposition le remet en place. Les positions ne sont pas enregistrées.",

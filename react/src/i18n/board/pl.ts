@@ -392,7 +392,7 @@ export const pl: Translation<typeof en, "pl"> = {
   "editor.foldAria": "Zwiń karty bez zmian od (godzin)",
   "editor.foldTitle": "Karta bez zmian przez tyle godzin chowa się za „Starsze” · 0 = nigdy",
   "editor.greenCiTitle":
-    "Wł.: zatwierdzenie wyjścia z tej bramki i przekazanie do niej czekają na zielone checki PR karty · Wył. (domyślnie): CI nie jest tu sprawdzane",
+    "Wł.: zatwierdzenie wyjścia z tej bramki czeka na zielone checki PR karty; przekazanie do niej czeka tylko, dopóki są nieodczytane lub czerwone (trwające CI jest przyjmowane, karta czeka wstrzymana) · Wył. (domyślnie): CI nie jest tu sprawdzane",
   "editor.greenCi": "Wymaga zielonego CI",
   "editor.moved": "Przesunięty na tę sesję; Auto-układ go przywraca. Pozycje nie są zapisywane.",
   "editor.placed": "Umieszczony przez automatyczny układ; proszę przeciągnąć węzeł, aby go przesunąć na tę sesję.",

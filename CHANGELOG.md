@@ -4,6 +4,15 @@ All notable changes to busyyaks_agents_kanban_module are recorded here. The form
 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **Hand off while CI runs**: a handoff into a gate whose approval waits for green CI is taken while the PR's CI still
+  runs on the head handed over — the card waits in the gate held "waiting for CI", the Approve still waits for green,
+  the gate watch says "ready for your approval" on green and pings the owner on red. Unread, red or stuck CI is refused
+  as before. From inside such a gate, before the approval, the agent hands off again in place to re-pin the head.
+
 ## [0.4.0] - 2026-12-03
 
 Together with [busyyaks](https://github.com/robertziel/busyyaks) 0.4.0 (the two always carry the same version).
