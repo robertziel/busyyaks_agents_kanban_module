@@ -388,7 +388,7 @@ export const en = {
   "editor.foldAria": "Fold cards not updated for (hours)",
   "editor.foldTitle": "A card with no update for this many hours is folded behind “Load older” · 0 = never",
   "editor.greenCiTitle":
-    "On: the approval out of this gate, and a handoff into it, wait for the card's PR checks green · Off (default): CI is never asked here",
+    "On: the approval out of this gate waits for the card's PR checks green; a handoff into it waits only while they are unread or red (a running CI is taken, the card waits held) · Off (default): CI is never asked here",
   "editor.greenCi": "Requires green CI",
   "editor.moved": "Dragged aside for this session; Auto-layout puts it back. Positions are not saved.",
   "editor.placed": "Placed by the automatic layout; drag the node to nudge it for this session.",

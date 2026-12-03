@@ -388,7 +388,7 @@ export const es: Translation<typeof en, "es"> = {
   "editor.foldAria": "Plegar tarjetas sin cambios durante (horas)",
   "editor.foldTitle": "Una tarjeta sin cambios durante estas horas se pliega tras «Cargar anteriores» · 0 = nunca",
   "editor.greenCiTitle":
-    "Activado: la aprobación de salida de esta puerta, y una entrega hacia ella, esperan a que los checks del PR de la tarjeta estén en verde · Desactivado (por defecto): aquí nunca se consulta CI",
+    "Activado: la aprobación de salida de esta puerta espera a que los checks del PR de la tarjeta estén en verde; una entrega hacia ella espera solo mientras no se han leído o están en rojo (un CI en curso se acepta, la tarjeta espera retenida) · Desactivado (por defecto): aquí nunca se consulta CI",
   "editor.greenCi": "Requiere CI en verde",
   "editor.moved": "Movido a un lado para esta sesión; Auto-disposición lo devuelve. Las posiciones no se guardan.",
   "editor.placed": "Colocado por la disposición automática; arrastre el nodo para moverlo en esta sesión.",

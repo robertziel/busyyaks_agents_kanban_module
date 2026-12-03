@@ -1346,13 +1346,17 @@ module AgentsKanban
         end
       end
 
-      move_check!(b, c, target, agent: true, handoff: true) # BEFORE writing: a refused move leaves no handoff behind
+      # BEFORE writing: a refused move leaves no handoff behind. A handoff in place (the card already sits in the gate,
+      # its PR moved on or went red there) changes no column: the agent rules a move would run are asked here
+      in_place = target == c[:column]
+      in_place ? in_place_handoff!(b, c) : move_check!(b, c, target, agent: true, handoff: true)
       by = who!(by)
       pr = pr_url.to_s.strip.empty? ? nil : pr_url.to_s.strip
-      # A gate with an approval step that waits for green CI (its requires_green_ci) is entered only on green
-      # CI, BEFORE writing: the card as it will sit there is asked exactly what the operator's Approve will ask —
-      # unread, pending, red or unknown →
-      # refused with that state, nothing written ("hand off once CI is green"). Green → the Approve answers at once.
+      # A gate with an approval step that waits for green CI (its requires_green_ci) is asked BEFORE writing
+      # exactly what the operator's Approve will ask, for the card as it will sit there: green → the Approve answers at
+      # once; still running on a head the host names → accepted, the card waits in the gate held "waiting for
+      # CI" (gate_hold) with that head pinned; unread, red, unknown, a host refusal or a run with no head → refused with
+      # that state, nothing written ("hand off once CI is green").
       ci = ci_url.to_s.strip.empty? ? nil : ci_url.to_s.strip
       step = b.approval_from(target)
       # asked as a handoff: the card carries handoff_ci_url = THIS handoff's ci_url (not written yet; nil when none) —
@@ -1367,10 +1371,11 @@ module AgentsKanban
         cards.where(id: c[:id]).update(qa_notes: qa, pr_url: pr, ci_url: ci, ui_change: ui_change, handoff_at: @clock.call,
                                        handoff_by: by, updated_at: @clock.call,
                                        gate_head: green.is_a?(Hash) ? green[:head] : nil,
-                                       gate_state: green.is_a?(Hash) ? "ready" : nil)
-        parts = ["handed to #{b.label(target)}:"]
+                                       gate_state: handoff_gate_state(green))
+        parts = ["handed to #{b.label(target)}#{' again (in place)' if in_place}:"]
         parts << "PR #{pr}" if pr
         parts << "CI #{ci}" if ci
+        parts << "CI still running — waits in the gate until green" if running?(green)
         parts << "UI change, screenshots attached" if ui_change
         parts << summary_note(summary) if summary
         log(c[:id], "handoff", parts.join(" · ").sub(": ·", ":"), by)
@@ -1383,6 +1388,35 @@ module AgentsKanban
       moved = move(id, column: target, by: by, agent: true, handoff: true)
       tell_lead(c, "handoff", by, "was handed off to #{b.label(target)}#{pr ? " (PR #{pr})" : ''}")
       moved
+    end
+
+    # The gate's last view as the handoff leaves it: "ready" on green, the hold while CI still runs (the watch
+    # pass then says "ready for your approval" once it turns green, or pings the owner when it turns red), nil when the
+    # gate asks no CI.
+    def handoff_gate_state(green)
+      return nil unless green.is_a?(Hash)
+
+      running?(green) ? hold_reason(green) : "ready"
+    end
+
+    # CI still running on a head the host named — the one non-green answer a handoff accepts
+    def running?(answer)
+      answer.is_a?(Hash) && answer[:state] == "pending" && answer[:head].is_a?(String) && !answer[:head].empty?
+    end
+
+    # A handoff in place: only into a gate whose approval step waits for green CI, before the operator
+    # approved it, and never for a flagged card — the agent re-pins the head it hands over (a fix pushed after CI went
+    # red in the gate, new commits reviewed since the handoff) without the operator moving the card out and back.
+    def in_place_handoff!(b, c)
+      unless b.green_ci_step?(b.approval_from(c[:column])) && !c[:approved_at]
+        raise Denied, "card ##{c[:id]} is in #{b.label(c[:column])}: a handoff in place is only into an unapproved gate " \
+                      "whose approval waits for green CI"
+      end
+      if c[:asked_at]
+        raise Denied, "card ##{c[:id]} waits for the operator's answer (needs_operator) — it stays in " \
+                      "#{b.label(c[:column])} until the operator comments"
+      end
+      raise Denied, "card ##{c[:id]} is blocked (external): #{c[:blocked_reason]} — kanban_unblock it first" if c[:blocked_at]
     end
 
     # ── approval: the operator approves a card for the next step; its agent then moves it on ──
@@ -3879,6 +3913,8 @@ module AgentsKanban
 
       targets = b.handoff_targets(c[:column])
       return targets.first if targets.size == 1
+      # from inside a gate whose approval waits for green CI, the handoff is in place (in_place_handoff!)
+      return c[:column] if targets.empty? && b.green_ci_step?(b.approval_from(c[:column]))
 
       gates = b.gate_columns.map { |k| "#{b.label(k)} (#{k})" }.join(", ")
       if targets.empty?
@@ -4053,9 +4089,9 @@ module AgentsKanban
         raise Invalid, "#{what}: CI state of card ##{c[:id]} is unknown — #{e.message}#{drag}"
       end
       raise Invalid, "#{what}: card ##{c[:id]} has no PR whose checks could be read#{drag}" if pr.nil?
-      if pr[:state] == "success"
+      if pr[:state] == "success" || (handoff && running?(pr))
         # card #497: only the APPROVAL accepts a conflicting PR (marked needs rebase); a handoff of one is refused —
-        # the conflict is the author's to resolve before the operator reviews it
+        # the conflict is the author's to resolve before the operator reviews it (on a running CI too)
         if handoff && pr[:rebase]
           raise Invalid, "#{what}: card ##{c[:id]} — #{rebase_what(pr[:number], rebase_of!(c, pr))}: rebase it and " \
                          "re-run CI; #{wait}"
@@ -4063,6 +4099,8 @@ module AgentsKanban
         moved = !handoff && hold_from(c, pr) # approving: the PR must still be at the head the handoff saw
         raise Invalid, "#{what}: card ##{c[:id]} — #{moved}; hand it back for review#{drag}" if moved
 
+        # a handoff does not wait for a run in progress either — the card enters the gate held "waiting for
+        # CI" with the head pinned; an Approve never gets here on pending (the condition above), it is refused below
         return pr
       end
 

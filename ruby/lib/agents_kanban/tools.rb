@@ -129,8 +129,9 @@ module AgentsKanban
         screenshots = cfg.handoff.ui_change_needs_screenshots ? ", screenshots for a UI change" : ""
         gates = cfg.handoff.columns.map(&l).join(" / ")
         # each gate's own choice (the board's requires_green_ci), so said for every host
-        green = " A gate whose workflow waits for green CI refuses the handoff while the PR's checks are unread, " \
-                "pending or red — wait for CI (your Monitor), then hand off again."
+        green = " A gate whose workflow waits for green CI takes the handoff while the PR's CI still runs (the card " \
+                "waits there held until green; red → you are pinged: fix, then hand off again in place) and refuses it " \
+                "while the checks are unread or red — wait for CI (your Monitor), then hand off again."
         parts << "Work done: kanban_handoff (how to check it, PR, CI#{screenshots}) — the only way into a gate " \
                  "(#{gates}); you leave a gate only along a named transition once the operator approved.#{green}"
       end
@@ -430,9 +431,11 @@ module AgentsKanban
         required = %w[id qa ui_change author]
         required += ["pr_url"] if hg.requires_pr_url
         required += ["ci_url"] if hg.requires_ci_url
-        green_note = "Into a gate whose workflow waits for green CI (its requires_green_ci): refused until that step's " \
-                     "PR checks are read and green (unread / pending / red → refused with the state: wait for CI, then " \
-                     "hand off again). "
+        green_note = "Into a gate whose workflow waits for green CI (its requires_green_ci): taken when that step's PR " \
+                     "checks are green or still running on the head handed over (the card waits there held \"waiting for " \
+                     "CI\"; the Approve waits for green), refused when unread / red / stuck (wait for CI, then hand off " \
+                     "again). From inside such a gate, before the approval: hand off again in place to re-pin the head " \
+                     "(a fix after red, new commits reviewed). "
         defs.insert(8, { name: "kanban_handoff",
                          description: "The ONLY way an agent moves a card into a gate (#{hg.columns.map(&l).join(' / ')}): " \
                                       "the gate your column has a named agent transition into (several: give transition " \

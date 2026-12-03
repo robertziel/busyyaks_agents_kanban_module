@@ -144,7 +144,7 @@ checks say. A gate column opts in, one gate at a time, with `requires_green_ci: 
 
 | when | without it (default) | with `requires_green_ci: true` |
 |---|---|---|
-| `kanban_handoff` into the gate | moves the card | refused until the step's checks are read and green (unread / pending / red → the state is said, nothing written) |
+| `kanban_handoff` into the gate | moves the card | taken when the step's checks are green, or still running on the head handed over (the card waits held "waiting for CI"); unread / red / stuck → refused, the state said, nothing written. From inside the gate, before the approval, the agent hands off again in place to re-pin the head |
 | the operator's **Approve** (or the step's own transition) | approves | refused until green; the refusal names the PR and its state |
 | a drag along the step | approves | approves, logged "(dragged: CI not asked)"; the owner's ping says to read CI first |
 | **Force** button | not shown | approves without asking CI, logged "(forced: CI not asked)" |

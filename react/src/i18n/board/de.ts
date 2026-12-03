@@ -376,7 +376,7 @@ export const de: Translation<typeof en, "de"> = {
   "editor.foldAria": "Karten einklappen, die nicht geändert wurden seit (Stunden)",
   "editor.foldTitle": "Eine Karte ohne Änderung so viele Stunden lang wird hinter „Ältere laden“ eingeklappt · 0 = nie",
   "editor.greenCiTitle":
-    "An: die Freigabe aus diesem Gate und eine Übergabe hinein warten auf grüne PR-Checks der Karte · Aus (Standard): CI wird hier nie gefragt",
+    "An: die Freigabe aus diesem Gate wartet auf grüne PR-Checks der Karte; eine Übergabe hinein wartet nur, solange sie ungelesen oder rot sind (ein laufendes CI wird angenommen, die Karte wartet angehalten) · Aus (Standard): CI wird hier nie gefragt",
   "editor.greenCi": "Grünes CI nötig",
   "editor.moved": "Für diese Sitzung verschoben; Auto-Layout setzt ihn zurück. Positionen werden nicht gespeichert.",
   "editor.placed":
