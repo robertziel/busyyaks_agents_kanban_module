@@ -359,6 +359,18 @@ export type Activity = {
   body: string;
   body_html?: string;
   edited?: string | null;
+  metrics?: CommentMetrics | null; // a comment's: what the agent's run that wrote it cost (card 744); null = none read
+};
+// card 744: set by the host off the agent's own record; a value it could not read is null (shown —, never 0)
+export type CommentMetrics = {
+  model: string | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cache_read_tokens: number | null;
+  cache_write_tokens: number | null;
+  duration_ms: number | null;
+  tool_calls: number | null;
+  cost_usd: number | null;
 };
 // A link's tags are small tone-coloured chips after the label; `detail` rows show in a popover on hover / focus / a tap on
 // the chips. Both optional: a link without them is the plain row.

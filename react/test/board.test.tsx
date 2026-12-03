@@ -1908,4 +1908,57 @@ describe("CardDialog's modal (the effect's deps are [id], the host's onClose is 
     await waitFor(() => expect(showModal).toHaveBeenCalledTimes(2));
     showModal.mockRestore();
   });
+
+  it("Esc with a comment's metrics chip expanded folds the chip, not the card (card 744)", async () => {
+    const cards = [card({ id: 1, column: "todo", title: "one" })];
+    const api = fakeApi(boardData(coding, cards), cards);
+    const base = api.card.bind(api);
+    const metrics = {
+      model: "m-large",
+      input_tokens: 10,
+      output_tokens: 20,
+      cache_read_tokens: null,
+      cache_write_tokens: null,
+      duration_ms: null,
+      tool_calls: null,
+      cost_usd: null,
+    };
+    api.card = (id) =>
+      base(id).then((d) => ({
+        ...d,
+        activity: [
+          {
+            id: 10,
+            at: "2026-11-01T10:00:00Z",
+            kind: "comment",
+            author: "w",
+            body: "c",
+            body_html: "<p>c</p>",
+            metrics,
+          },
+        ],
+      }));
+    const onView = vi.fn();
+    const { container } = render(
+      <Board api={api} me="me" slug="g/r" view={{ card: 1, panel: null, archived: false }} onView={onView} />,
+    );
+    const chip = await waitFor(() => {
+      const c = container.querySelector<HTMLButtonElement>(".kb-ameta .kb-metrics-chip");
+      expect(c).not.toBeNull();
+      return c!;
+    });
+    // the card's per-model summary sits above the activity (the comment's run, summed)
+    expect(container.querySelector(".kb-metrics-sum .kb-metrics-chip")?.textContent).toBe(
+      "Σ 30 tokens · 1 agent comment",
+    );
+    const dialog = container.querySelector<HTMLDialogElement>("dialog.kb-dialog")!;
+    fireEvent.click(chip);
+    expect(container.querySelector(".kb-metrics-rows")).not.toBeNull();
+    fireEvent(dialog, new Event("cancel", { cancelable: true })); // the dialog's own Esc while the chip is expanded
+    expect(onView).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(container.querySelector(".kb-metrics-rows")).toBeNull();
+    fireEvent(dialog, new Event("cancel", { cancelable: true })); // folded: Esc closes the card again
+    expect(onView).toHaveBeenCalledWith({ card: null, panel: null });
+  });
 });

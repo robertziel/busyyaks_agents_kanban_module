@@ -57,7 +57,10 @@ class SchemaTest < Minitest::Test
            "v16 = + board_columns.requires_green_ci"
     S.migrate!(db, prefix: p, to: 17)
     refute db.schema(t[:board_transitions]).map(&:first).include?(:comment), "v17 has no comment action"
+    S.migrate!(db, prefix: p, to: 19)
+    refute db.schema(t[:card_activity]).map(&:first).include?(:metrics), "v19 has no comment metrics"
     S.migrate!(db, prefix: p) # = to: VERSION
+    assert db.schema(t[:card_activity]).map(&:first).include?(:metrics), "v20 = + card_activity.metrics (card 744)"
     assert db.schema(t[:board_transitions]).map(&:first).include?(:comment),
            "v18 = + board_transitions.comment"
     assert_equal pw, db.schema(t[:cards]).map(&:first) & pw, "v13 = + the progress watch's stretch on the card"
