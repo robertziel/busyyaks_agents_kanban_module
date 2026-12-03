@@ -158,6 +158,30 @@ class StoreTest < Minitest::Test
     assert_raises(Invalid) { kb.comment_edit(kb.activity(id).first[:id], body: "x", by: "op") } # not a comment
   end
 
+  # card 744: the host records what the agent's run that wrote a comment cost; unknown = null, never 0
+  def test_a_comment_carries_its_runs_metrics_set_by_the_host
+    id = kb.create(slug: "g/r", title: "c", by: "op")
+    cid = kb.comment(id, body: "done", author: "agent-a")
+    assert_nil kb.activity_json(kb.comment!(cid))[:metrics], "none read yet"
+    m = { model: "m-1", input_tokens: 12, output_tokens: 3, cache_read_tokens: 900, duration_ms: 4100, tool_calls: 2 }
+    out = kb.comment_metrics(cid, m)
+    assert_equal({ "model" => "m-1", "input_tokens" => 12, "output_tokens" => 3, "cache_read_tokens" => 900,
+                   "cache_write_tokens" => nil, "duration_ms" => 4100, "tool_calls" => 2, "cost_usd" => nil, }, out)
+    assert_equal out, kb.activity_json(kb.comment!(cid))[:metrics]
+    assert_equal 0.25, kb.comment_metrics(cid, m.merge(cost_usd: 0.25))["cost_usd"], "set again = replaced"
+    assert_match(/unknown price/, assert_raises(Invalid) { kb.comment_metrics(cid, price: 1) }.message)
+    assert_match(/input_tokens must be a number ≥ 0/,
+                 assert_raises(Invalid) { kb.comment_metrics(cid, input_tokens: -1) }.message)
+    assert_raises(Invalid) { kb.comment_metrics(cid, input_tokens: 1.5) }
+    assert_match(/model must be a name of at most 200 characters/,
+                 assert_raises(Invalid) { kb.comment_metrics(cid, model: "m" * 201) }.message)
+    assert_raises(Invalid) { kb.comment_metrics(cid, model: " ") }
+    assert_raises(Invalid) { kb.comment_metrics(cid, "x") }
+    op = kb.comment(id, body: "mine", author: "op", operator: true)
+    assert_match(/operator's/, assert_raises(Invalid) { kb.comment_metrics(op, m) }.message)
+    assert_raises(Invalid) { kb.comment_metrics(kb.activity(id).first[:id], m) } # not a comment
+  end
+
   def test_checklists_items_toggle_progress_convert
     id = kb.create(slug: "g/r", title: "c", by: "op", column: "doing")
     cl = kb.checklist_add(id, title: "Ship", items: ["write **tests**", "deploy"], by: "op")

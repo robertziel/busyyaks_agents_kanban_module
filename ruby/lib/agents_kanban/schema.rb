@@ -52,7 +52,7 @@ module AgentsKanban
     # 19 = a data step, no DDL (parked_exits!): every stored board's transitions out of a column only the
     # operator leaves (ColumnTypes operator_exit: parked) become the operator's — `by: agent|any` there was a way for an
     # agent to prioritise Backlog work; Board refuses such a workflow from v19 on, on save and on load
-    VERSION = 19
+    VERSION = 20
     TABLES = %i[cards card_activity board_labels checklists checklist_items card_pings card_attachments session_dialogs
                 agent_sessions ci_watches boards board_columns board_transitions].freeze
 
@@ -113,6 +113,7 @@ module AgentsKanban
       end
       add_missing(db, t[:board_transitions], [[:comment, Integer]]) if to >= 18
       parked_exits!(db, prefix: prefix, now: now) if to >= 19
+      add_missing(db, t[:card_activity], [[:metrics, String, { text: true }]]) if to >= 20 # card 744: a comment's run
       t
     end
 

@@ -201,6 +201,9 @@ class HostConfigTest < Minitest::Test
     assert_match(/agent_types\[lead\].launchers: duplicate/, bad.(->(r) { t.(r)["launchers"] = %w[fullclaude fullclaude] }))
     assert_match(/agent_types\[lead\].model must be null, match .*, or map each launcher to one/,
                  bad.(->(r) { t.(r)["model"] = "opus 4" }))
+    %w[/models/x -m --model=x].each do |m|
+      assert_match(/agent_types\[lead\].model must be null/, bad.(->(r) { t.(r)["model"] = m }), m)
+    end
     allowed = '\(allowed: \{slug\} \{dir\} \{session\} \{agent\} \{type\} \{cards\}\)'
     assert_match(/agent_types\[lead\].prompt: unknown placeholder \{dirr\} #{allowed}/,
                  bad.(->(r) { t.(r)["prompt"] = "cd {dirr}" }))
@@ -336,13 +339,13 @@ class HostConfigTest < Minitest::Test
                         "args" => ["chat"], "via_shell" => false, }
     plain = r["agent_types"].find { |t| t["key"] == "plain" }
     plain["launchers"] += %w[hermes]
-    plain["model"] = { "fullclaude" => nil, "localclaude" => nil, "hermes" => "qwen3" }
+    plain["model"] = { "fullclaude" => nil, "localclaude" => nil, "hermes" => "Qwen/Qwen3.8-Flash" }
     cfg = C.new(r)
     l = AgentsKanban::Launch
     argv = l.argv(cfg, type: "plain", launcher: "hermes", session: "s1", prompt: "hi {there}")
-    assert_equal ["hermes", "chat", "-m", "qwen3", "-q", "hi {there}"], argv
+    assert_equal ["hermes", "chat", "-m", "Qwen/Qwen3.8-Flash", "-q", "hi {there}"], argv
     refute_includes argv, "--remote-control"
-    assert_equal %w[hermes chat -m qwen3], l.argv(cfg, type: "plain", launcher: "hermes", session: "s1")
+    assert_equal ["hermes", "chat", "-m", "Qwen/Qwen3.8-Flash"], l.argv(cfg, type: "plain", launcher: "hermes", session: "s1")
     assert_raises(AgentsKanban::Invalid) { l.argv(cfg, type: "plain", launcher: "hermes", session: "s1", extra: ["-q", "x"]) }
     assert_raises(AgentsKanban::Invalid) { l.argv(cfg, type: "plain", launcher: "hermes", session: "s1", extra: ["-qx"]) }
     refute l.kind(cfg, "hermes").remote_control?

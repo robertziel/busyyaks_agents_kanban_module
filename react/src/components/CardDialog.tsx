@@ -35,6 +35,7 @@ import { AgentsAtWork } from "./Faces";
 import { CardLinks } from "./CardLinkRow";
 import { KbIcon, type IconName } from "./KbIcon";
 import { MarkdownEditor, UploadChips, type DictateHandle } from "./MarkdownEditor";
+import { MetricsChip, MetricsSummary } from "./MetricsChip";
 import { MicButton } from "./MicButton";
 import { useDictation } from "./useDictation";
 import { isMac, matchesCombo, type KeyCombo } from "../lib/shortcut";
@@ -119,6 +120,7 @@ export function CardDialog(props: DialogProps) {
     const onCancel = (e: Event) => {
       e.preventDefault();
       if (d.querySelector(".kb-lightbox")) return; // Esc closes the picture first (its own key handler), not the card
+      if (d.querySelector(".kb-metrics.open")) return; // … and an expanded run-metrics chip (MetricsChip's key handler)
       if (stopAny()) return;
       onClose.current();
     };
@@ -938,6 +940,8 @@ function CardDetail({
               </button>
             }
           >
+            {/* card 744: the runs of this card's agent comments summed per model (all of the activity, shown or not) */}
+            <MetricsSummary list={data.activity.flatMap((e) => (e.metrics ? [e.metrics] : []))} />
             <ol className="kb-activity">
               {/* unmounted on a failed poll: nobody lingers through it */}
               {sessionsLive && !live.error && (
@@ -998,6 +1002,7 @@ function CardDetail({
                             {t("activity.edited")}
                           </span>
                         )}
+                        {e.metrics && <MetricsChip m={e.metrics} />}
                       </div>
                       {editing?.id === e.id ? (
                         <form

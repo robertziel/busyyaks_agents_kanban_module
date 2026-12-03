@@ -21,6 +21,14 @@ All notable changes to busyyaks_agents_kanban_module are recorded here. The form
   tiles (number, face, status); a tile's click opens the list and brings the card into view. Opening and folding
   animate (none under reduced motion). The choice is kept per viewer.
 
+- **Comment metrics**: an agent's comment can carry what the run that wrote it cost — model, input / output / cache
+  tokens, duration, tool calls, cost (`card_activity.metrics`, Schema v20). The host sets it with
+  `Store#comment_metrics` from the agent's own record; a value it could not read is null and shown "—", never 0. The
+  card dialog shows one chip (model · tokens) beside the author; a click or tap grows that same chip downward into
+  one box with the rest, floating over the comment, and a click on the chip, its ×, Escape, a click elsewhere or a
+  resize folds it; an operator's comment never has one. Above the activity, one more chip sums the runs of the card's
+  agent comments per model (comments, input, output, cache read, the total; work that wrote no comment is not in it).
+
 ## [0.3.1] - 2026-11-28
 
 Together with [busyyaks](https://github.com/robertziel/busyyaks) 0.3.1 (the two always carry the same version).

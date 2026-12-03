@@ -178,7 +178,7 @@ cards returned to the column of their last move into it, flagged; handoff / appr
 
 `HostConfig#digest` = sha256 of the canonical JSON the client receives (`to_h`); a host may pin it.
 
-## 3. Tables (`Schema`, v19)
+## 3. Tables (`Schema`, v20)
 
 `cards` (+ `parent_id`, `metadata` JSON text since v2), `card_activity`, `board_labels`, `checklists`,
 `checklist_items`, `card_pings`, `card_attachments`, `session_dialogs`, `agent_sessions` (v3: `session`, `socket`,
@@ -493,6 +493,23 @@ primitives, for a host without its own).
 ## 9. Breaking changes for hosts (config / API)
 
 Newest first; a heading names the `Schema::VERSION` step when the change brought one.
+
+### Schema v20 — a comment carries its run's metrics
+
+- `card_activity.metrics` (JSON text, null = none read): what the agent's run that wrote a comment cost — `model`,
+  `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `duration_ms`, `tool_calls`, `cost_usd`;
+  each null when the host could not read it (never estimated, never 0 for unknown).
+- `Store#comment_metrics(comment_id, metrics)` — a HOST port: the host reads the run off the agent's own record and
+  sets it (again = replaced). `Invalid`: a key outside `Store::METRIC_KEYS`, a count that is not a whole number ≥ 0, a
+  blank model, an operator's comment, not a comment. No tool and no API sets it.
+- A comment's JSON gains `metrics` (the object, or null). The card dialog shows one chip beside the author of an
+  agent's comment (model · tokens); a click / tap grows that same chip downward into one box with the rest, floating
+  over the comment (nothing below moves), and a click on the chip, its ×, Escape, a click elsewhere or a resize folds
+  it; an operator's comment and one with no metrics show none. Above the activity, one more such chip sums the runs of
+  the card's agent comments per model — work that wrote no comment is in none of them, and the chip says so: Σ tokens
+  · agent comments; a table of comments, input, output and cache read per model and the
+  total; a sum with a run nobody could read is "—", never partial); none when no comment has metrics.
+- Rollback: a v19 engine ignores the column.
 
 ### Schema v19 — only the operator moves a card out of a parked column
 

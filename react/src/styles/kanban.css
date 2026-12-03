@@ -2368,6 +2368,178 @@
 .ak-root .kb-edited {
   font-size: 11.5px;
 }
+/* card 744: an agent comment's run — one chip (model · tokens) that grows downward into one box with the rest. The
+   chip keeps its place in the line and stays the box's top line; the box (.kb-metrics-panel, behind the chip) floats
+   over the comment: nothing below moves */
+.ak-root .kb-metrics {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.ak-root .kb-metrics.open {
+  z-index: 6; /* above the comments below it */
+}
+.ak-root .kb-metrics-chip {
+  position: relative;
+  z-index: 2; /* the box's top line: drawn over the box's background */
+  font: inherit;
+  padding: 0 7px;
+  border: 0.5px solid var(--ak-line);
+  border-radius: var(--ak-radius-pill);
+  background: var(--ak-mat-fill);
+  color: var(--ak-ink-dim);
+  cursor: pointer;
+  display: inline-flex;
+  white-space: nowrap;
+  max-width: 36ch; /* a length, never a percentage of its shrink-to-fit wrapper (that sized it to the whole id) */
+}
+/* a finger-sized (~32 px) hit area on a touch screen; the chip stays small */
+@media (pointer: coarse) {
+  .ak-root .kb-metrics-chip::before {
+    content: "";
+    position: absolute;
+    inset: -7px -2px;
+  }
+}
+/* the line is what is cut short (an ellipsis); the ▾ / ▴ after it always shows, so a cut chip still reads as a toggle */
+.ak-root .kb-metrics-line {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ak-root .kb-metrics-chip::after {
+  flex: none;
+  white-space: pre;
+  content: " ▾" / ""; /* decoration: the button's aria-label and aria-expanded say it */
+}
+.ak-root .kb-metrics.open .kb-metrics-chip {
+  border-color: transparent;
+  background: none;
+  color: var(--ak-ink);
+}
+.ak-root .kb-metrics.open .kb-metrics-chip::after {
+  content: " ▴" / "";
+}
+/* keyboard focus rings the chip at its own radius, or the whole box while it is open */
+.ak-root .kb-metrics-chip:focus-visible {
+  outline: 2px solid var(--ak-accent);
+  outline-offset: 1px;
+}
+.ak-root .kb-metrics.open .kb-metrics-chip:focus-visible {
+  outline: none;
+}
+.ak-root .kb-metrics.open:has(> .kb-metrics-chip:focus-visible) .kb-metrics-panel {
+  outline: 2px solid var(--ak-accent);
+  outline-offset: 1px;
+}
+.ak-root .kb-metrics-panel {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  min-width: max(calc(100% + 2.5rem), 14rem); /* the chip and the × side by side on the top line */
+  width: max-content;
+  max-width: min(20rem, calc(100vw - 16px));
+  padding-top: calc(1.5em + 1px); /* the chip's line, which lies on top of it */
+  border: 0.5px solid var(--ak-line-strong);
+  border-radius: var(--ak-radius-band);
+  background: var(--ak-panel); /* opaque: it lies over the comment's own text */
+  color: var(--ak-ink);
+  box-shadow: var(--ak-menu-shadow);
+}
+.ak-root .kb-metrics-x {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  right: 0;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  padding: 2px 8px;
+  border: 0;
+  background: none;
+  color: var(--ak-ink-dim);
+  cursor: pointer;
+}
+/* a 41 x 44 px hit area for a finger; the glyph stays small */
+.ak-root .kb-metrics-x::before {
+  content: "";
+  position: absolute;
+  inset: -13px -8px;
+}
+.ak-root .kb-metrics-x:hover {
+  color: var(--ak-ink);
+}
+.ak-root .kb-metrics-rows {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 4px 10px 6px;
+  border-top: 0.5px solid var(--ak-line);
+  font-size: 12px;
+}
+.ak-root .kb-metrics-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ak-root .kb-metrics-row dt {
+  color: var(--ak-ink-dim);
+}
+.ak-root .kb-metrics-row dd {
+  margin: 0;
+  min-width: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+/* card 744: the card's runs summed per model — the same expanding chip, on its own line above the activity, opening a
+   small table */
+.ak-root .kb-metrics-sum {
+  justify-self: start; /* its own width in the section's grid, never the row's: the box's min-width follows it */
+}
+.ak-root .kb-metrics-sum .kb-metrics-panel {
+  max-width: min(28rem, calc(100vw - 16px));
+}
+/* narrowed to the dialog's body on a phone, the table scrolls sideways (here, not the box: the ×'s hit area reaches
+   past the box's edge) */
+.ak-root .kb-metrics-scroll {
+  overflow-x: auto;
+}
+.ak-root .kb-metrics-table {
+  border-collapse: collapse;
+  border-top: 0.5px solid var(--ak-line);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.ak-root .kb-metrics-table th,
+.ak-root .kb-metrics-table td {
+  padding: 2px 4px;
+  text-align: right;
+  white-space: nowrap;
+}
+.ak-root .kb-metrics-table th[scope="row"] {
+  text-align: left;
+  font-weight: 500;
+}
+.ak-root .kb-metrics-table thead th {
+  color: var(--ak-ink-dim);
+  font-weight: 400;
+  white-space: normal; /* on a phone "cache read" takes two lines: a model id never breaks */
+  vertical-align: bottom;
+}
+.ak-root .kb-metrics-table thead th:first-child {
+  text-align: left; /* over the model ids */
+}
+.ak-root .kb-metrics-table tfoot th,
+.ak-root .kb-metrics-table tfoot td {
+  border-top: 0.5px solid var(--ak-line);
+  font-weight: 600;
+}
 .ak-root .kb-cacts {
   display: flex;
   gap: 6px;

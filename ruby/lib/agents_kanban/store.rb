@@ -539,7 +539,10 @@ module AgentsKanban
 
     def activity_json(e)
       j = { id: e[:id], at: iso(e[:created_at]), kind: e[:kind], author: e[:author], body: e[:body] }
-      return j.merge(body_html: @markdown.card(e[:body]), edited: iso(e[:edited_at])) if e[:kind] == "comment"
+      if e[:kind] == "comment"
+        return j.merge(body_html: @markdown.card(e[:body]), edited: iso(e[:edited_at]),
+                       metrics: e[:metrics] && JSON.parse(e[:metrics]))
+      end
 
       e[:kind] == "question" ? j.merge(body_html: @markdown.card(e[:body])) : j
     end
@@ -3356,6 +3359,23 @@ module AgentsKanban
       e || raise(Invalid, "no comment #{comment_id}")
     end
 
+    # card 744: what the agent's run that wrote a comment cost — read by the HOST off the agent's own record (never
+    # estimated). A key the host could not read is null (shown —, never 0); a key outside METRIC_KEYS, a count that is
+    # not a whole number ≥ 0, an operator's comment → Invalid. Set again = replaced (the host re-reads a run that grew).
+    METRIC_KEYS = { "model" => String, "input_tokens" => Integer, "output_tokens" => Integer,
+                    "cache_read_tokens" => Integer, "cache_write_tokens" => Integer, "duration_ms" => Integer,
+                    "tool_calls" => Integer, "cost_usd" => Numeric, }.freeze
+    METRIC_NAME_MAX = 200 # a model id longer than this is not one
+
+    def comment_metrics(comment_id, metrics)
+      e = comment!(comment_id)
+      raise Invalid, "comment #{e[:id]} is the operator's: only an agent's comment carries its run's metrics" if e[:by_operator]
+
+      m = metrics!(metrics)
+      activity_t.where(id: e[:id]).update(metrics: JSON.generate(m))
+      m
+    end
+
     # Only the author edits their comment; it keeps an edited_at mark.
     def comment_edit(comment_id, body:, by:)
       e = own_comment!(comment_id, by)
@@ -4141,6 +4161,23 @@ module AgentsKanban
 
     def log(card_id, kind, body, author)
       activity_t.insert(card_id: card_id, kind: kind, body: body, author: author, created_at: @clock.call)
+    end
+
+    def metrics!(m)
+      raise Invalid, "metrics must be an object of #{METRIC_KEYS.keys.join(', ')}" unless m.is_a?(Hash)
+
+      m = m.transform_keys(&:to_s)
+      bad = m.keys - METRIC_KEYS.keys
+      raise Invalid, "metrics: unknown #{bad.join(', ')} (known: #{METRIC_KEYS.keys.join(', ')})" if bad.any?
+
+      METRIC_KEYS.to_h do |k, type|
+        v = m[k]
+        ok = v.nil? || (v.is_a?(type) && (type == String ? !v.strip.empty? && v.size <= METRIC_NAME_MAX : v >= 0))
+        want = type == String ? "a name of at most #{METRIC_NAME_MAX} characters" : "a number ≥ 0"
+        raise Invalid, "metrics: #{k} must be #{want} or null (got #{v.inspect})" unless ok
+
+        [k, v]
+      end
     end
 
     def own_comment!(comment_id, by)
