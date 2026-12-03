@@ -8,6 +8,10 @@ All notable changes to busyyaks_agents_kanban_module are recorded here. The form
 
 ### Added
 
+- **PR rows** in the card dialog's Links rail: the PR's state as a glyph and a colour, its title, number and repo, and the
+  provider's logo as a compact button that opens it there. A click on a row the host marks `preview` opens the host's
+  preview over the card (`<Board prPreview>`).
+- Card markdown renders in time linear in its length (an unclosed Slack-style fence was quadratic).
 - **Column modes**: a three-icon switch in the board header — all open · open on click (columns of the new `quiet`
   types — parked, done, cancelled — start as narrow strips) · one at a time. A folded list shows its cards as small
   tiles (number, face, status); a tile's click opens the list and brings the card into view. Opening and folding

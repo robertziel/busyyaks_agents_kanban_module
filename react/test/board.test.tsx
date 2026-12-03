@@ -8,6 +8,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Board, type BoardView, type KanbanApi } from "../src";
+import type { PrPreview } from "../src";
 import type { Attachment, BoardData, Card, CardData } from "../src/types";
 import { boardData, fixture, withGreenCi } from "./fixtures";
 
@@ -434,6 +435,35 @@ describe("Board", () => {
     render(<Host api={api} view={{ card: 2, panel: null, archived: false }} />);
     await screen.findByText("#5");
     expect(screen.queryByRole("button", { name: /Unassign/ })).toBeNull();
+  });
+
+  it("opens the host's preview for that PR over the card, and goes when the host closes it", async () => {
+    const cards = [card({ id: 2, column: "doing" })];
+    const api = fakeApi(boardData(coding, cards), cards);
+    const base = await api.card(2);
+    api.card = () =>
+      Promise.resolve({
+        ...base,
+        links: [{ kind: "pr" as const, label: "#5 r", url: "https://github.com/o/r/pull/5", preview: true }],
+      });
+    const onView = vi.fn();
+    const prPreview: PrPreview = ({ card: c, link, onClose }) => (
+      <button onClick={onClose}>{`shown ${c.id} ${link.url}`}</button>
+    );
+    render(
+      <Board
+        api={api}
+        me="op"
+        slug="g/r"
+        view={{ card: 2, panel: null, archived: false }}
+        onView={onView}
+        prPreview={prPreview}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("link", { name: "Preview #5 r" }));
+    fireEvent.click(await screen.findByText("shown 2 https://github.com/o/r/pull/5"));
+    await waitFor(() => expect(screen.queryByText(/^shown/)).toBeNull());
+    expect(onView).not.toHaveBeenCalled(); // the card stays open
   });
 
   it("a flagged card shows its question box in its own column; the answer stays there", async () => {

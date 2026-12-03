@@ -372,6 +372,13 @@ export type CardLink = {
   detail?: { label: string; value: string }[];
   group?: string; // a sub-section of its kind's section, e.g. a PR's role ("local", "public"): the rail lists each apart
   unassign?: boolean; // a PR assigned to the card: the operator may take it off (KanbanApi.prUnassign, with a reason)
+  // a PR the host read: its state draws the row's icon, its title names it (null / absent = not read: the label alone)
+  state?: "open" | "draft" | "merged" | "closed" | "checking" | "unknown";
+  title?: string | null;
+  // who hosts the PR: the row gets that provider's logo, a button that opens the PR there
+  provider?: "github" | "gitlab";
+  preview?: boolean; // a PR the host can show in the page (its prPreview renderer): a plain click on the row opens it
+  by?: string | null; // who assigned the PR to the card (an agent or a person): the row shows their face
   struck?: boolean; // history: no longer the card's (a PR taken off it) — its label struck through, on one line
 };
 export type OwnerCandidate = { name: string; socket: string; state: string; engines: string[] };

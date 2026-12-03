@@ -114,6 +114,13 @@ describe("a grouped PR row", () => {
   const pr = (o: Partial<CardLink>): CardLink => ({ kind: "pr", label: "#5 r_local", url: "https://x/pull/5", ...o });
   const t = (text: string, tone: "info" | "ok" | "muted" = "ok") => ({ text, tone });
 
+  it("rowTags: a read PR's plain state chip is left out (its icon and line say it); one that says more stays", () => {
+    const merged = pr({ state: "merged", group: "local", tags: [t("local", "info"), t("merged", "ok")] });
+    expect(rowTags(merged, true)).toEqual([]);
+    const closed = pr({ state: "closed", tags: [t("closed: base deleted", "muted")] });
+    expect(rowTags(closed, true).map((x) => x.text)).toEqual(["closed: base deleted"]);
+  });
+
   it("rowTags: the tag that repeats the section's name is left out — only in a grouped rail, never the only tag", () => {
     const l = pr({ group: "local", tags: [t("Local ", "info"), t("open")] });
     expect(rowTags(l, true).map((x) => x.text)).toEqual(["open"]);

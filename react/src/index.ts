@@ -4,7 +4,7 @@
 // the summary helpers and the types of the JSON the engine sends.
 export { Board, type BoardProps, type BoardView } from "./components/Board";
 export { CardDialog, PANELS, type Panel } from "./components/CardDialog";
-export { MarkdownEditor, UploadChips, type Upload } from "./components/MarkdownEditor";
+export { MarkdownEditor, UploadChips, type DictateHandle, type Upload } from "./components/MarkdownEditor";
 export { SendKeyToggle, sendKeyLabel, modKeyLabel } from "./components/SendKeyToggle";
 export { KbIcon, type IconName } from "./components/KbIcon";
 export { Select, type Option } from "./components/Select";
@@ -12,6 +12,7 @@ export { BoardEditor } from "./components/BoardEditor";
 export { WorkflowMini, miniCrop, miniLayout, MINI_PX } from "./components/WorkflowMini";
 export { CardLinkRow, CardLinks, LINK_KIND, type Unassign } from "./components/CardLinkRow";
 export { AgentFace, type AgentFaceProps } from "./components/AgentFace";
+export { PrStateIcon, ProviderLogo, providerName } from "./components/PrIcons";
 export { AgentAtWork, AgentsAtWork, HereNow, presentType } from "./components/Faces";
 export * from "./lib/face";
 export { linger, useLingering, type Lingering } from "./lib/linger";
@@ -35,6 +36,7 @@ export {
   useFaceType,
   colLabel,
   type KanbanHostValue,
+  type PrPreview,
 } from "./host";
 export { LaunchBar, type LaunchBarProps } from "./components/LaunchBar";
 export { LaunchFailureAlert, type LaunchFailureAlertProps } from "./components/LaunchFailureAlert";

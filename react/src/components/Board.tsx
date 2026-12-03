@@ -23,7 +23,7 @@ import {
 } from "react";
 import { errMsg, type KanbanApi } from "../api";
 import { t, tx } from "../i18n/board";
-import { KanbanHostProvider, colLabel as labelOf, useFaceType, type KanbanHostValue } from "../host";
+import { KanbanHostProvider, colLabel as labelOf, useFaceType, type KanbanHostValue, type PrPreview } from "../host";
 import {
   dayGroups,
   dropPosition,
@@ -104,6 +104,7 @@ export type BoardProps = {
   cardHref?: (slug: string, id: number) => string;
   dictation?: DictationApi; // speech to text for the card dialog's comment box (absent = no mic)
   cardTerminals?: (card: CardFull) => ReactNode; // the card dialog's Terminals section (absent = none)
+  prPreview?: PrPreview; // the Links rail's Preview of a PR (absent = no button)
   // the header's column counts: "full" = a pill per column (the default); "folded" = "waiting for you" / "waiting for CI"
   // first, the empty columns behind one "+N empty" toggle, columns sharing a "<Group>: " label prefix as one pill
   summary?: "full" | "folded";
@@ -163,6 +164,7 @@ export function Board({
   cardHref,
   dictation,
   cardTerminals,
+  prPreview,
   summary = "full",
   className,
 }: BoardProps) {
@@ -470,9 +472,10 @@ export function Board({
             cardHref: cardHref ?? null,
             dictation: dictation ?? null,
             cardTerminals: cardTerminals ?? null,
+            prPreview: prPreview ?? null,
           }
         : null,
-    [api, me, config, board, navigate, cardHref, dictation, cardTerminals],
+    [api, me, config, board, navigate, cardHref, dictation, cardTerminals, prPreview],
   );
   const columns = board?.columns ?? [];
   const colLabel = (k: ColumnKey) => (board ? labelOf(board, k) : k);

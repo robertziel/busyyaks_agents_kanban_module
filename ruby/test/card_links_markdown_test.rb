@@ -259,6 +259,57 @@ class MarkdownTest < Minitest::Test
     assert_includes md.card(table.("word " * 500)), '<table class="md-denser">'
   end
 
+  # what the one regex before the scanner did, line by line
+  def test_slack_fences_are_what_they_were
+    { "```a b\nc``` d" => "```\na b\nc\n```\n\nd", "```\na\nb```" => "```\na\nb\n```",
+      "```a\nb``` c" => nil, "```js title=x\ncode\n```" => nil, "``a b\nc`` d" => nil,
+      "````a b\nc``` d\ne````" => "````\na b\nc``` d\ne\n````", "x\n```a b\nż```ó\ny" => "x\n```\na b\nż\n```\n\nó\ny",
+      "```a b\nopen\n\n````c d\ne```` f" => "```\na b\nopen\n\n````c d\ne\n```\n\n` f", }.each do |text, want|
+      assert_equal want || text, md.send(:slack_fences, text), text.inspect
+    end
+  end
+
+  # A text from outside the board (a PR's description): the work follows its length, whatever it holds. Counted, not
+  # timed: the bytes the scanner is asked to look through, over a text 16 times as long, may grow 16 times, not 64
+  # (n^1.5) or 256 (n^2).
+  class CountingScanner < StringScanner
+    attr_reader :looked
+
+    def initialize(text)
+      super
+      @looked = 0
+    end
+
+    %i[scan check match?].each do |m|
+      define_method(m) { |re| super(re).tap { @looked += matched_size || 1 } }
+    end
+
+    def scan_until(regexp)
+      left = rest_size
+      super.tap { |got| @looked += got ? left - rest_size : left }
+    end
+  end
+
+  def slack_work(text)
+    scanners = []
+    counting = ->(s) { CountingScanner.allocate.tap { |c| scanners << c and c.send(:initialize, s) } }
+    StringScanner.stub(:new, counting) { md.send(:slack_fences, text) }
+    scanners.sum(&:looked)
+  end
+
+  def test_slack_fences_are_linear
+    { "spaces" => ->(n) { "```#{' ' * n}\nx" }, "same openers" => ->(n) { "```a b\n" * (n / 8) },
+      "multibyte openers" => ->(n) { "```\u017c b\n" * (n / 8) },
+      "openers of distinct lengths" => ->(n) { (3..Math.sqrt(2 * n).to_i).map { |l| "#{'`' * l}a b\n" }.reverse.join },
+      "growing openers" => ->(n) { (3..Math.sqrt(2 * n).to_i).map { |l| "#{'`' * l}a b\n" }.join },
+      "closed blocks" => ->(n) { "```a b\nc``` d\n" * (n / 14) }, }.each do |name, text|
+      small = text.(4_000)
+      large = text.(64_000)
+      grew = slack_work(large).fdiv(slack_work(small))
+      assert_operator grew, :<, 1.5 * large.bytesize / small.bytesize, "#{name}: the work grew #{grew.round(1)} times"
+    end
+  end
+
   def test_review_header_becomes_a_badge_strip
     header = "[Author Agent] · PR OPEN · round 0 · severity: major · category: correctness"
     html = md.card("#{header}\n\n| a | b |\n|---|---|\n| x | y |\n")
