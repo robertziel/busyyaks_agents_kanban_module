@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "cgi"
+require "strscan"
 require "erb"
 
 module AgentsKanban
@@ -18,7 +19,9 @@ module AgentsKanban
     # with ``` somewhere later, rewrite it as a real fenced block with the closing text kept after it.
     # Only when it spans lines AND closes mid-line (a real fence closes on its own line, so "```js title=x" is untouched;
     # one-line ```x y``` is already inline code).
-    SLACK_FENCE = /^(`{3,})([^`\n]*\s[^`\n]*)(\n.*?[^\n`])\1[ \t]*([^\n]*)$/m
+    # Scanned, not one regex: the text may come from outside the board, and a backtracking match was quadratic in it.
+    SLACK_OPEN = /(`{3,})([^`\n]*)\n/
+    SLACK_LINE_2 = /`{3,}[^`\n]*\n[^`\n]*\n/
     IMG = %r{<img\s[^>]*>}
     MENTION = %r{(?<![\w@/.&#-])@([A-Za-z0-9](?:[\w.-]*[A-Za-z0-9_])?)}
     SKIP_TAG = %r{\A<(/?)(code|pre|a)\b}i
@@ -123,14 +126,49 @@ module AgentsKanban
     end
 
     def slack_fences(md)
-      md.to_s.gsub(SLACK_FENCE) do
-        fence = $1
-        first = $2
-        rest = $3.to_s
-        after = $4
-        body = (first + rest).strip
-        "#{fence}\n#{body}\n#{fence}" + (after.strip.empty? ? "" : "\n\n#{after.strip}")
+      scan = StringScanner.new(md.to_s)
+      closers = slack_closers(md.to_s)
+      out = +""
+      until scan.eos?
+        fence = slack_open(scan)
+        block = fence && slack_block(scan, fence, closers)
+        out << (block || scan.scan(/[^\n]*\n?/))
       end
+      out
+    end
+
+    # Every place a fence may close mid-line, in one pass: [byte offset of the character before its backticks, the
+    # longest such run from there to the end]. A fence with no run as long as itself ahead is never searched for; one
+    # that has it consumes the text it searches — so the whole is linear, whatever lengths the fences have.
+    def slack_closers(text)
+      scan = StringScanner.new(text)
+      found = []
+      found << [scan.pos - scan.matched_size, scan[1].length] while scan.scan_until(/[^\n`](`{3,})/)
+      longest = 0
+      found.reverse_each { |c| c[1] = longest = [longest, c[1]].max }
+      found
+    end
+
+    # the fence that opens on this line, when the text after it has a space or goes on for a whole second line
+    def slack_open(scan)
+      return nil unless scan.check(SLACK_OPEN)
+
+      fence = scan[1]
+      fence if scan[2].match?(/\s/) || scan.check(SLACK_LINE_2)
+    end
+
+    # the block rewritten, the scanner at the end of its last line; nil (the scanner where it was) when it never closes
+    def slack_block(scan, fence, closers)
+      text = scan.pos + scan.match?(SLACK_OPEN)
+      closers.shift while closers.any? && closers.first[0] < text
+      return nil unless closers.any? && closers.first[1] >= fence.length
+
+      scan.scan(SLACK_OPEN)
+      first = scan[2]
+      rest = scan.scan_until(/[^\n`](?=#{fence})/)
+      scan.pos += fence.bytesize
+      after = scan.scan(/[^\n]*/).strip
+      "#{fence}\n#{"#{first}\n#{rest}".strip}\n#{fence}" + (after.empty? ? "" : "\n\n#{after}")
     end
 
     # Only this host's own attachments are pictures: <img src="<prefix>/ID"> stays (wrapped in a link the card dialog

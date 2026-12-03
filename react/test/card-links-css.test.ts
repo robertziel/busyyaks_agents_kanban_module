@@ -32,6 +32,13 @@ describe("the Links rail's width", () => {
     expect(rule(".ak-root .kb-links li.kb-link-row > a")).toMatch(/flex: 1 1 0/);
   });
 
+  it("a PR row's second line stays one line: its repo name ends in an ellipsis, its <wbr>s never break it", () => {
+    const name = rule(".ak-root .kb-pr-name");
+    for (const d of [/white-space: nowrap/, /overflow: hidden/, /text-overflow: ellipsis/, /min-width: 0/])
+      expect(name).toMatch(d);
+    expect(rule(".ak-root .kb-pr-name wbr")).toMatch(/display: none/);
+  });
+
   it("on a phone the grouped rail spans the side's two columns", () => {
     expect(css).toMatch(/\.ak-root \.kb-side h4,\n\s+\.ak-root \.kb-side \.kb-link-groups,/);
   });

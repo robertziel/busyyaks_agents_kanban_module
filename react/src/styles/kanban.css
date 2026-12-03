@@ -594,11 +594,18 @@
   outline-offset: 2px;
 }
 @media (pointer: coarse) {
-  .ak-root .kb-step::after {
+  .ak-root .kb-step.on::after {
     content: "";
     position: absolute;
     inset: -5px;
     border-radius: inherit;
+  }
+  /* never past the screen's edge, on or sliding out: it would widen the page */
+  .ak-root .kb-step-r.on::after {
+    right: 0;
+  }
+  .ak-root .kb-step-r {
+    --kb-step-shift: 4px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -2875,6 +2882,23 @@
   gap: 8px;
   margin: 0 0 6px;
 }
+/* a rail longer than its box fades at the bottom while there is more below it (a scroll-driven mask: none once the end
+   is reached, none where the browser has no scroll timelines) */
+@supports (animation-timeline: scroll()) {
+  .ak-root .kb-link-groups {
+    animation: ak-rail-more linear both;
+    animation-timeline: scroll(self);
+  }
+  @keyframes ak-rail-more {
+    0%,
+    96% {
+      mask-image: linear-gradient(#000 calc(100% - 32px), transparent);
+    }
+    100% {
+      mask-image: none;
+    }
+  }
+}
 .ak-root .kb-link-groups .kb-links {
   max-height: none;
   overflow: visible;
@@ -4041,6 +4065,8 @@
 /* ── Launch bar: a split pill per agent type + the cap line ───────────────────────────────────────── */
 .ak-launchbar {
   display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
@@ -4106,6 +4132,10 @@
   color: var(--ak-warn, #b8860b);
 }
 .ak-cap.bad {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+  min-width: 0;
   color: var(--ak-bad, #c0392b);
 }
 
@@ -5743,6 +5773,161 @@
 .ak-root .kb-links li.kb-link-row > .kb-link-unassign:disabled {
   opacity: 0.5;
   cursor: default;
+}
+/* a PR row (CardLink.state): its own card, two lines — a bar and a glyph in the state's colour, the title on one line
+   (the whole of it on hover: the link's title); under it the face of who assigned it, number and repo, and the state in
+   its colour; chips that say more (a wrong base, CI) after them; at the right the provider's logo (opens the PR there)
+   and the × */
+.ak-root .kb-links li.kb-link-row.kb-pr {
+  --kb-pr: var(--ak-ink-faint);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: start;
+  gap: 4px 8px; /* the logo and the ×: two targets apart, never one mis-hit for the other */
+  padding: 6px 4px 6px 8px;
+  border-radius: var(--ak-radius-ctl-sm);
+  background: var(--ak-panel-2);
+  box-shadow: inset 3px 0 0 var(--kb-pr);
+}
+.ak-root .kb-links li.kb-pr + li.kb-pr {
+  margin-top: 6px;
+}
+.ak-root .kb-links li.kb-pr:has(.s-open) {
+  --kb-pr: var(--ak-ok);
+}
+.ak-root .kb-links li.kb-pr:has(.s-merged) {
+  --kb-pr: var(--ak-vivid-purple);
+}
+.ak-root .kb-links li.kb-pr:has(.s-closed) {
+  --kb-pr: var(--ak-bad);
+}
+.ak-root .kb-links li.kb-pr:has(.s-unknown) {
+  --kb-pr: var(--ak-warn);
+}
+.ak-root .kb-links li.kb-link-row.kb-pr > a.kb-link-bare {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  padding: 2px 0 2px 2px;
+}
+.ak-root .kb-pr-state {
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  fill: var(--kb-pr);
+}
+.ak-root .kb-links li.kb-pr > a .kb-link-label {
+  display: block;
+  font-family: inherit;
+  min-width: 0;
+  white-space: normal;
+}
+.ak-root .kb-pr-title {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ak-ink);
+}
+.ak-root .kb-pr-sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 16px;
+  color: var(--ak-ink-faint);
+}
+.ak-root .kb-pr-sub .kb-pr-by {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.ak-root .kb-pr-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ak-root .kb-pr-name wbr {
+  display: none; /* a <wbr> breaks even under nowrap: a long repo name stays on the face's line, in an ellipsis */
+}
+.ak-root .kb-pr-word {
+  flex: none;
+  font-weight: 600;
+  color: var(--kb-pr);
+}
+.ak-root .kb-pr-word::before {
+  content: "·";
+  margin-right: 5px;
+  font-weight: 400;
+  color: var(--ak-ink-faint);
+}
+.ak-root .kb-links li.kb-link-row.kb-pr > .kb-link-tags {
+  grid-column: 1 / -1;
+  justify-self: start;
+  flex-wrap: wrap;
+  margin: 2px 0 0 26px;
+  padding: 0;
+  min-height: 0;
+  align-items: center;
+  text-align: left;
+}
+.ak-root .kb-links li.kb-link-row.kb-pr > .kb-pr-go,
+.ak-root .kb-links li.kb-link-row.kb-pr > .kb-link-unassign {
+  position: static;
+  grid-row: 1;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: var(--ak-radius-ctl-sm);
+  color: var(--ak-ink-faint);
+}
+.ak-root .kb-links li.kb-link-row.kb-pr > .kb-pr-go {
+  grid-column: 2;
+}
+.ak-root .kb-links li.kb-link-row.kb-pr > .kb-link-unassign {
+  grid-column: 3;
+}
+.ak-root .kb-pr-logo {
+  width: 15px;
+  height: 15px;
+  fill: currentColor;
+}
+.ak-root .kb-links li.kb-link-row.kb-pr > .kb-pr-go:hover {
+  color: var(--ak-ink);
+  background: var(--ak-mat-fill);
+}
+.ak-root .kb-links li.kb-link-row.kb-pr > .kb-pr-go:focus-visible,
+.ak-root .kb-links li.kb-link-row.kb-pr > a.kb-link-bare:focus-visible {
+  outline: 2px solid rgba(var(--ak-accent-rgb), 0.6);
+  outline-offset: 1px;
+}
+.ak-root .kb-links li.kb-link-row.kb-pr > .kb-unassign-form {
+  grid-column: 1 / -1;
+  margin-right: 0;
+}
+@media (hover: none) and (pointer: coarse) {
+  .ak-root .kb-links li.kb-link-row.kb-pr > .kb-pr-go,
+  .ak-root .kb-links li.kb-link-row.kb-pr > .kb-link-unassign {
+    width: 40px;
+    height: 40px;
+  }
+  .ak-root .kb-links li.kb-link-row.kb-pr > a.kb-link-bare {
+    min-height: 40px;
+  }
+  /* the chips' line: a target as tall as the chips plus a margin, no blank band under the face (QA: 98 px rows) */
+  .ak-root .kb-links li.kb-link-row.kb-pr > .kb-link-tags {
+    min-height: 24px;
+    margin-top: 0;
+    align-items: flex-start;
+  }
 }
 .ak-root .kb-link-groups:focus {
   outline: none; /* focused by code only (tabindex -1), after an unassign */

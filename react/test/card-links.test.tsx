@@ -238,6 +238,78 @@ describe("CardLinkRow", () => {
     expect(screen.queryByRole("button", { name: /Unassign/ })).toBeNull();
   });
 
+  describe("a PR row", () => {
+    const shown: CardLink = {
+      kind: "pr",
+      label: "#5 r",
+      url: "https://github.com/o/r/pull/5",
+      state: "open",
+      title: "Fix it",
+      provider: "github",
+      preview: true,
+    };
+    const main = () => screen.getByRole("link", { name: "Preview #5 r: Fix it" });
+
+    it("shows the state, the title, the number and the repo", () => {
+      const { container } = render(<CardLinkRow link={shown} grouped onPreview={() => {}} />);
+      expect(container.querySelector("li")).toHaveClass("kb-pr");
+      expect(container.querySelector(".kb-pr-state")).toHaveClass("s-open");
+      expect(container.querySelector(".kb-pr-title")!.textContent).toBe("Fix it");
+      expect(container.querySelector(".kb-pr-name")!.textContent).toBe("#5 r");
+      expect(container.querySelector(".kb-pr-word")!.textContent).toBe("open");
+      expect(container.querySelector(".kb-pr-by")).toBeNull(); // no one recorded: no face
+    });
+
+    it("shows the face of who assigned it, in the colour of their agent type", () => {
+      const typeOf = vi.fn((who: string) => (who === "worker-1" ? "worker" : null));
+      const { container } = render(
+        <CardLinkRow link={{ ...shown, by: "worker-1" }} grouped onPreview={() => {}} typeOf={typeOf} />,
+      );
+      const face = container.querySelector(".kb-pr-by")!;
+      expect(face).toHaveAttribute("data-type", "worker");
+      expect(face).toHaveAttribute("aria-label", "assigned by worker-1");
+      expect(typeOf).toHaveBeenCalledWith("worker-1");
+    });
+
+    it("a title that was not read is not made up", () => {
+      const { container } = render(<CardLinkRow link={{ ...shown, title: null }} grouped onPreview={() => {}} />);
+      expect(container.querySelector(".kb-pr-title")).toBeNull();
+      expect(container.querySelector(".kb-link-label")!.textContent).toBe("#5 r");
+    });
+
+    it("a plain click opens the preview; with a modifier, or no renderer, the link is followed", () => {
+      const onPreview = vi.fn();
+      const { rerender } = render(<CardLinkRow link={shown} grouped onPreview={onPreview} />);
+      expect(fireEvent.click(main())).toBe(false); // the link's own navigation is prevented
+      expect(onPreview).toHaveBeenCalledExactlyOnceWith(shown);
+      for (const how of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }])
+        expect(fireEvent.click(main(), how)).toBe(true);
+      expect(onPreview).toHaveBeenCalledOnce();
+      rerender(<CardLinkRow link={shown} grouped />);
+      expect(fireEvent.click(screen.getByRole("link", { name: "#5 r: Fix it" }))).toBe(true);
+      rerender(<CardLinkRow link={{ ...shown, preview: false }} grouped onPreview={onPreview} />);
+      expect(fireEvent.click(screen.getByRole("link", { name: "#5 r: Fix it" }))).toBe(true);
+      expect(onPreview).toHaveBeenCalledOnce();
+    });
+
+    it("the provider's logo opens the PR there, never the preview; no provider, no logo", () => {
+      const onPreview = vi.fn();
+      const { rerender } = render(<CardLinkRow link={shown} grouped onPreview={onPreview} />);
+      const go = screen.getByRole("link", { name: "Open #5 r on GitHub" });
+      expect([go.getAttribute("href"), go.getAttribute("target"), go.getAttribute("rel")]).toEqual([
+        shown.url,
+        "_blank",
+        "noopener",
+      ]);
+      fireEvent.click(go);
+      expect(onPreview).not.toHaveBeenCalled();
+      rerender(<CardLinkRow link={{ ...shown, provider: "gitlab" }} grouped />);
+      expect(screen.getByRole("link", { name: "Open #5 r on GitLab" })).toBeInTheDocument();
+      rerender(<CardLinkRow link={{ ...shown, provider: undefined }} grouped />);
+      expect(screen.queryByRole("link", { name: /Open/ })).toBeNull();
+    });
+  });
+
   describe("the unassign form", () => {
     const assigned: CardLink = { ...pr, label: "#5 r_local", unassign: true };
     const open = (onUnassign: (l: CardLink, reason: string) => Promise<string | null>) => {

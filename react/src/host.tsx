@@ -7,7 +7,15 @@ import { createContext, useContext, type ReactNode } from "react";
 import type { KanbanApi } from "./api";
 import type { DictationApi } from "./lib/dictation";
 import { faceType } from "./lib/face";
-import type { BoardShapeData, CardFull, HostConfig } from "./types";
+import type { BoardShapeData, CardFull, CardLink, HostConfig } from "./types";
+
+// typeOf: a name's agent type, as the card's faces draw it (the preview shows who assigned the PR and whom Send pings)
+export type PrPreview = (p: {
+  card: CardFull;
+  link: CardLink;
+  typeOf: (who: string) => string | null;
+  onClose: () => void;
+}) => ReactNode;
 
 export type KanbanHostValue = {
   api: KanbanApi;
@@ -22,6 +30,9 @@ export type KanbanHostValue = {
   // the card dialog's Terminals section: what the host renders for a card's agent sessions (live terminals); null = the
   // host offers none: no section. A host's renderer may answer null for a card with nothing to show (no section either)
   cardTerminals: ((card: CardFull) => ReactNode) | null;
+  // the Links rail's Preview of a PR (a link marked `preview`): what the host renders over the card — its own modal
+  // <dialog>, which calls onClose; null = the host offers none: no button
+  prPreview: PrPreview | null;
 };
 
 const Ctx = createContext<KanbanHostValue | null>(null);

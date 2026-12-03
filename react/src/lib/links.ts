@@ -86,11 +86,13 @@ export function placePopover(anchor: AnchorBox, pop: Size, view: Size, gap = 8):
 // A grouped row's chips: a tag that only repeats its section's name ("local" under "PRs · local") is left out — the
 // header says it once. Never the row's only tag: on touch the chips are what opens the detail popover.
 export function rowTags(l: CardLink, grouped: boolean): LinkTag[] {
-  const tags = l.tags ?? [];
+  // a read PR's plain state chip ("merged") repeats its icon and its line: left out (a chip that says more stays)
+  const state = l.kind === "pr" && l.state ? l.state : null;
+  const tags = (l.tags ?? []).filter((t) => t.text.trim().toLowerCase() !== state);
   const group = l.group?.trim().toLowerCase();
   if (!grouped || !group) return tags;
   const rest = tags.filter((t) => t.text.trim().toLowerCase() !== group);
-  return rest.length > 0 ? rest : tags;
+  return rest.length > 0 || state ? rest : tags;
 }
 
 // A PR's label "#12 repo_name" → its number and its repo, drawn apart: the number strong, the repo wrapping whole (two

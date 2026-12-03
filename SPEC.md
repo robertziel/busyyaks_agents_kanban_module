@@ -426,7 +426,7 @@ port unreachable; `Api#sessions` → `{concurrency, registered, ended, sessions_
 
 ## 6. React
 
-`<Board api me slug view onView onChanged? navigate? projectHref? cardHref? dictation? cardTerminals? summary? className? />` renders the board (its
+`<Board api me slug view onView onChanged? navigate? projectHref? cardHref? dictation? cardTerminals? prPreview? summary? className? />` renders the board (its
 columns from `board.columns`, never a constant) and the card dialog inside `.ak-root` with `config.theme` inline; the
 Workflow button opens `BoardEditor`: an SVG graph (`lib/graph.ts`) of the columns as typed nodes and the transitions
 as labelled arrows, **laid out by dagre** (`@dagrejs/dagre`, the React port's one runtime dependency, MIT): **top to
@@ -631,6 +631,14 @@ Newest first; a heading names the `Schema::VERSION` step when the change brought
   under the box (`role="alert"`), the form stays, the caret back in the box (read-only while sent, the × disabled);
   done → the card reloads and the focus goes to the rail. No browser prompt / confirm. No `prUnassign` on the port =
   no action. `CardLinks`' `onUnassign(link, reason)` resolves to `null` (done) or the refusal's text.
+- React: a PR row — `CardLink.state` (`open | draft | merged | closed | checking | unknown`: the row's glyph and colour),
+  `title` (null / absent = not read: the label alone), `provider` (`github | gitlab`: its logo, a compact button that
+  opens the PR there). `CardLink.preview` (a PR the host can show in the page) + the optional `<Board prPreview>` prop,
+  `({card, link, onClose}) => ReactNode` (`KanbanHostValue.prPreview`, null when absent): a plain click on the row opens
+  what the host answers, rendered inside the card dialog until `onClose` (with a modifier, or the middle button, the link
+  is followed). The host draws its own modal `<dialog>` there (the top layer: Escape is its own), may use the engine's
+  `MarkdownEditor` in it (`dictate` = the host's dictation) and posts what the operator writes through its own routes.
+  While a `<dialog>` is open inside the card the dictation key does not reach the card's comment box. No prop = a link.
 - React: `CardLink.group` — the Links rail lists a link with a group in its own sub-section of its family's, named by
   the family's short name ("PRs · local", "PRs · public"), in first-seen order; a grouped row leaves out the tag that
   only repeats its group (`rowTags`; never its only tag); `LinkGroup.fold` — the PR sections never fold behind

@@ -14,13 +14,13 @@ import {
   type FocusEvent,
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent,
   type PointerEvent,
 } from "react";
 import {
   GROUP_FOLD,
   groupLinks,
   hasDetail,
-  hasTags,
   linkTitle,
   placePopover,
   prLabelParts,
@@ -29,6 +29,8 @@ import {
   unassignReason,
   type Placement,
 } from "../lib/links";
+import { PrStateIcon, ProviderLogo, providerName } from "./PrIcons";
+import { AgentFace } from "./AgentFace";
 import { t } from "../i18n/card";
 import type { en } from "../i18n/card/en";
 import type { CardLink } from "../types";
@@ -53,15 +55,20 @@ export function CardLinkRow({
   link: l,
   grouped = false,
   onUnassign,
+  onPreview,
+  typeOf,
 }: {
   link: CardLink;
   grouped?: boolean;
   onUnassign?: Unassign;
+  onPreview?: (l: CardLink) => void; // a click on a row the host marks `preview`
+  typeOf?: (who: string) => string | null; // a face's agent type (its disc's colour); absent = the neutral disc
 }) {
   const popId = useId();
   const formId = useId();
   const detail = hasDetail(l);
-  const tags = hasTags(l);
+  const shownTags = rowTags(l, grouped);
+  const tags = shownTags.length > 0;
   const [hover, setHover] = useState(false);
   const [pinned, setPinned] = useState(false);
   // the unassign form: null = closed, else the reason being typed
@@ -149,6 +156,31 @@ export function CardLinkRow({
     if (row.current && e.relatedTarget instanceof Node && row.current.contains(e.relatedTarget)) return;
     close();
   };
+  const isPr = l.kind === "pr" && l.state !== undefined;
+  const canPreview = !!(l.preview && onPreview);
+  // a plain click on a PR the host can show opens the preview; any other (a new tab, a window) follows the link
+  const follow = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (!canPreview || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    close();
+    onPreview(l);
+  };
+  const named = l.title ? `${l.label}: ${l.title}` : l.label;
+  const name = parts ? (
+    <>
+      <b className="kb-link-ref">{parts.ref}</b>{" "}
+      <span className="kb-link-name">
+        {parts.name.map((piece, i) => (
+          <Fragment key={i}>
+            {i > 0 && <wbr />}
+            {piece}
+          </Fragment>
+        ))}
+      </span>
+    </>
+  ) : (
+    l.label
+  );
   const anchor = (
     <a
       className={grouped ? "kb-link-bare" : undefined}
@@ -156,27 +188,35 @@ export function CardLinkRow({
       target={l.url.startsWith("/") ? undefined : "_blank"}
       rel="noopener"
       title={linkTitle(l)}
-      aria-label={parts ? l.label : undefined /* the split label reads as the one label it is */}
+      aria-label={canPreview ? t("links.previewLabel", { label: named }) : parts ? named : undefined}
+      aria-haspopup={canPreview ? "dialog" : undefined}
       aria-describedby={open ? popId : undefined}
+      onClick={follow}
       onFocus={detail ? focusIn : undefined}
       onBlur={detail ? blur : undefined}
     >
       {!grouped && <span className={`kb-link-kind k-${l.kind}`}>{LINK_KIND[l.kind] && t(LINK_KIND[l.kind]!)}</span>}
+      {isPr && <PrStateIcon state={l.state!} />}
       <span className="kb-link-label">
-        {parts ? (
+        {isPr && l.title ? (
           <>
-            <b className="kb-link-ref">{parts.ref}</b>{" "}
-            <span className="kb-link-name">
-              {parts.name.map((piece, i) => (
-                <Fragment key={i}>
-                  {i > 0 && <wbr />}
-                  {piece}
-                </Fragment>
-              ))}
+            <span className="kb-pr-title">{l.title}</span>
+            <span className="kb-pr-sub">
+              {l.by && (
+                <AgentFace
+                  name={l.by}
+                  type={typeOf?.(l.by) ?? null}
+                  size={16}
+                  className="kb-pr-by"
+                  title={t("links.assignedBy", { who: l.by })}
+                />
+              )}
+              <span className="kb-pr-name">{name}</span>
+              <span className="kb-pr-word">{t(`links.prState.${l.state!}`)}</span>
             </span>
           </>
         ) : (
-          l.label
+          name
         )}
       </span>
     </a>
@@ -256,18 +296,31 @@ export function CardLinkRow({
       )}
     </form>
   ) : null;
-  const marks = `${drop ? " has-unassign" : ""}${l.struck ? " struck" : ""}${asking ? " asking" : ""}`;
+  const go = l.provider ? (
+    <a
+      className="kb-pr-go"
+      href={l.url}
+      target="_blank"
+      rel="noopener"
+      title={t("links.openOn", { label: l.label, provider: providerName(l.provider) })}
+      aria-label={t("links.openOn", { label: l.label, provider: providerName(l.provider) })}
+    >
+      <ProviderLogo provider={l.provider} />
+    </a>
+  ) : null;
+  const marks = `${drop ? " has-unassign" : ""}${l.struck ? " struck" : ""}${asking ? " asking" : ""}${isPr ? " kb-pr" : ""}`;
   if (!tags && !detail) {
     return (
       <li className={marks ? `kb-link-row${marks}` : undefined}>
         {anchor}
+        {go}
         {drop}
         {form}
       </li>
     );
   }
 
-  const chips = rowTags(l, grouped).map((tag, i) => (
+  const chips = shownTags.map((tag, i) => (
     <span key={i} className={`kb-link-tag ${toneClass(tag.tone)}`}>
       {tag.text}
     </span>
@@ -297,6 +350,7 @@ export function CardLinkRow({
         ) : (
           <span className="kb-link-tags">{chips}</span>
         ))}
+      {go}
       {drop}
       {form}
       {open && (
@@ -326,7 +380,17 @@ export function CardLinkRow({
 // The Links rail: the card's links in sections (lib/links LINK_GROUPS; a link's group = its own sub-section), each a small
 // header with its count, then the rows without their kind chip; a section longer than GROUP_FOLD folds the rest behind
 // "+N more" — except the PR sections, which list every PR.
-export function CardLinks({ links, onUnassign }: { links: CardLink[]; onUnassign?: Unassign }) {
+export function CardLinks({
+  links,
+  onUnassign,
+  onPreview,
+  typeOf,
+}: {
+  links: CardLink[];
+  onUnassign?: Unassign;
+  onPreview?: (l: CardLink) => void;
+  typeOf?: (who: string) => string | null;
+}) {
   const [unfolded, setUnfolded] = useState<Record<string, boolean>>({});
   const rail = useRef<HTMLDivElement>(null);
   // done: the unassigned row left its section (and took the focus with it) — the focus goes to the rail, not the page
@@ -349,7 +413,7 @@ export function CardLinks({ links, onUnassign }: { links: CardLink[]; onUnassign
             </h5>
             <ul className="kb-links">
               {shown.map((l) => (
-                <CardLinkRow key={l.url} link={l} grouped onUnassign={unassign} />
+                <CardLinkRow key={l.url} link={l} grouped onUnassign={unassign} onPreview={onPreview} typeOf={typeOf} />
               ))}
             </ul>
             {g.fold && g.links.length > GROUP_FOLD + 1 && (

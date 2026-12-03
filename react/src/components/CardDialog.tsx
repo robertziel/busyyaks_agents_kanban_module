@@ -79,6 +79,7 @@ export function CardDialog(props: DialogProps) {
     const onKey = (e: KeyboardEvent) => {
       const key = shortcut.current;
       if (!key || !matchesCombo(e, key) || !dictateComment.current) return;
+      if (ref.current?.querySelector("dialog[open]")) return; // a PR preview covers the card: not its comment box
       e.preventDefault(); // ⌥M types "µ" on a Mac: never into a field
       e.stopPropagation(); // no board shortcut, no editor sees it
       if (!e.repeat) dictateComment.current.hold(key); // released = stopped
@@ -214,12 +215,13 @@ function CardDetail({
   dictateComment: MutableRefObject<DictateHandle | null>;
   onDictating: (field: DictatingField, stop: (() => void) | null) => void; // a field dictates: how to stop it (null: none)
 }) {
-  const { api, me, config, board: shape, cardTerminals, dictation } = useKanbanHost();
+  const { api, me, config, board: shape, cardTerminals, prPreview, dictation } = useKanbanHost();
   const colLabel = (k: string) => labelOf(shape, k);
   const [sendKey] = useSendKey();
   const mac = isMac(navigator.platform);
   const gates = shape.rules.gates;
   const { data, error, loading, reload } = useFetch<CardData>(() => api.card(id), [id]);
+  const [preview, setPreview] = useState<CardLink | null>(null); // the PR the host shows over the card (prPreview)
   const [title, setTitle] = useState<string | null>(null);
   const [desc, setDesc] = useState<string | null>(null); // null = not editing
   const [comment, setComment] = useState("");
@@ -1167,7 +1169,12 @@ function CardDetail({
             {data.links && data.links.length > 0 && (
               <>
                 <h4>{t("side.links", { count: data.links.length.toLocaleString(locale()) })}</h4>
-                <CardLinks links={data.links} onUnassign={api.prUnassign ? unassignPr : undefined} />
+                <CardLinks
+                  links={data.links}
+                  onUnassign={api.prUnassign ? unassignPr : undefined}
+                  onPreview={prPreview ? setPreview : undefined}
+                  typeOf={typeOf}
+                />
               </>
             )}
             <h4>{t("side.ownerSession")}</h4>
@@ -1400,6 +1407,7 @@ function CardDetail({
           </div>
         </aside>
       </div>
+      {preview && prPreview?.({ card: c, link: preview, typeOf, onClose: () => setPreview(null) })}
       {lightbox && (
         <Lightbox
           {...lightbox}
