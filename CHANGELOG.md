@@ -6,6 +6,10 @@ All notable changes to busyyaks_agents_kanban_module are recorded here. The form
 
 ## [Unreleased]
 
+### Changed
+
+- The README screenshots show busyyaks's default look, the Aurora skin (board, card dialog, launch bar, workflow editor).
+
 ### Added
 
 - **PR rows** in the card dialog's Links rail: the PR's state as a glyph and a colour, its title, number and repo, and the
