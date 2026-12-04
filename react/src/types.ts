@@ -416,6 +416,15 @@ export type SessionLive = {
   card: number | null;
   subagents: number | null;
   background?: string | null; // the background work as the host read it, e.g. "1 monitor", "3 shells"; absent = not read
+  agents?: SubagentLive[] | null; // its subagents running now, as the host read them (none = []); absent / null = not read
+};
+// One running subagent of a session (SessionLive.agents): the name the session gave it (or its type), what it was sent
+// to do, how long it runs and its token count — a field the host cannot read is null
+export type SubagentLive = {
+  name: string; // e.g. "qa-1", "reviewer-1", "general-purpose"
+  description: string | null;
+  elapsed_s: number | null;
+  tokens: string | null; // as its row shows it, e.g. "↓ 77.4k"
 };
 // An agent at work on a card right now (the host computes it): the card's owner, one whose tool call names the card,
 // or one that just acted on it

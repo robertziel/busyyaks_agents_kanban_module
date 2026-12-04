@@ -3,6 +3,8 @@ import {
   elapsed,
   elapsedShort,
   shortSession,
+  ownerSubagents,
+  subagentTag,
   liveAnnounce,
   liveDots,
   liveLine,
@@ -245,6 +247,15 @@ describe("ownerStatus (the card face's tag beside the assignee)", () => {
       title: "w1: waiting on 1 monitor · 6m 37s",
     });
   });
+  it("the owner's own tag stays its phase: its subagents each get a tag of their own (SubagentTags)", () => {
+    const qa = { name: "qa-1", description: "QA agent for card 1", elapsed_s: 290, tokens: "↓ 77.4k" };
+    expect(at({ phase: "subagents", elapsed_s: 240, agents: [qa] })).toEqual({
+      text: "subagents · 4m",
+      tone: "working",
+      title: "w1: waiting for its subagents · 4m 0s",
+    });
+    expect(at({ phase: "thinking", elapsed_s: 5, agents: [qa] })?.text).toBe("thinking · 5s");
+  });
   it("says needs you for a session stopped on a dialog", () => {
     expect(at({ state: "blocked" })).toMatchObject({ text: "needs you", tone: "blocked" });
   });
@@ -278,5 +289,42 @@ describe("ownerStatus (the card face's tag beside the assignee)", () => {
     expect(ownerStatus({ ...card, waiting_for_worker: { since: null, stale: null } }, "working", l)).toBeNull();
     for (const t of ["done", "cancelled"] as const) expect(ownerStatus(card, t, l)).toBeNull();
     expect(ownerStatus(card, "working", null)).toBeNull();
+  });
+});
+
+describe("subagentTag (one subagent's tag on the card face)", () => {
+  it("says what it was sent to do and for how long; the title says it whole", () => {
+    expect(
+      subagentTag({ name: "qa-1", description: "QA agent for card 1", elapsed_s: 290, tokens: "↓ 77.4k" }),
+    ).toEqual({
+      what: "QA agent for card 1",
+      time: "4m",
+      title: "qa-1 · QA agent for card 1 · 4m 50s · ↓ 77.4k tokens",
+    });
+  });
+  it("no description read: its name; no time or tokens read: left out, never guessed", () => {
+    expect(subagentTag({ name: "general-purpose", description: null, elapsed_s: null, tokens: null })).toEqual({
+      what: "general-purpose",
+      time: null,
+      title: "general-purpose",
+    });
+  });
+});
+
+describe("ownerSubagents (the card face's subagent stack)", () => {
+  const card = { owner_session: "w1", assignee: "worker-w1", waiting_for_worker: null };
+  const qa = { name: "qa-1", description: "QA", elapsed_s: 11, tokens: "↓ 47.3k" };
+  it("is the owner session's running subagents while it works", () => {
+    expect(ownerSubagents(card, "working", { w1: live({ phase: "subagents", agents: [qa] }) })).toEqual([qa]);
+    expect(ownerSubagents(card, "working", { w1: live({ phase: "thinking", agents: [qa] }) })).toEqual([qa]);
+  });
+  it("is empty when none were read or run, the session does not work, or the card shows no tag", () => {
+    expect(ownerSubagents(card, "working", { w1: live({ phase: "subagents" }) })).toEqual([]);
+    expect(ownerSubagents(card, "working", { w1: live({ state: "idle", agents: [qa] }) })).toEqual([]);
+    expect(ownerSubagents(card, "working", { other: live({ agents: [qa] }) })).toEqual([]);
+    expect(ownerSubagents(card, "working", null)).toEqual([]);
+    expect(ownerSubagents(card, "done", { w1: live({ agents: [qa] }) })).toEqual([]);
+    expect(ownerSubagents({ ...card, assignee: null }, "working", { w1: live({ agents: [qa] }) })).toEqual([]);
+    expect(ownerSubagents({ ...card, owner_session: null }, "working", { w1: live({ agents: [qa] }) })).toEqual([]);
   });
 });

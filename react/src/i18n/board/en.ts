@@ -91,6 +91,7 @@ export const en = {
   "live.runningATool": "running a tool",
   "live.tokens": "{tokens} tokens",
   "live.subagentCount": { one: "{n} subagent", other: "{n} subagents" },
+  "subs.more": "+{n}",
   "live.announce.working": "is working",
   "live.announce.blocked": "is waiting for you",
   "live.announce.idle": "is idle",

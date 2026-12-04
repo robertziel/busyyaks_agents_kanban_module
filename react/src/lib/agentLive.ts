@@ -1,6 +1,6 @@
 // The card dialog's live agent line (SPEC § 9): what a session does now, worded from the host's SessionLive. Pure, so
 // the wording is tested without a DOM. A field the host could not read is left out, never guessed.
-import type { Card, ColumnTypeKey, SessionLive } from "../types";
+import type { Card, ColumnTypeKey, SessionLive, SubagentLive } from "../types";
 import { t } from "../i18n/board";
 import { moodOf, type Mood } from "./face";
 
@@ -108,6 +108,31 @@ export function liveParts(l: SessionLive, cardId: number): LiveParts {
   if (l.subagents) meta.push(t("live.subagentCount", { n: l.subagents }));
   const shown = meta.filter((b): b is string => !!b);
   return { what, brief, meta: shown, text: [what, ...shown].join(" · "), tone: "working", running: true };
+}
+
+// One subagent's tag under its owner's, worded like the owner's: what it was sent to do (its
+// description; none read → its name) and how long it has run, in the largest unit; the title says it whole — name ·
+// description · elapsed · tokens, a field the host did not read left out
+export function subagentTag(a: SubagentLive): { what: string; time: string | null; title: string } {
+  const title = [a.name, a.description, elapsed(a.elapsed_s), a.tokens ? t("live.tokens", { tokens: a.tokens }) : null]
+    .filter((b): b is string => !!b)
+    .join(" · ");
+  return { what: a.description ?? a.name, time: elapsedShort(a.elapsed_s), title };
+}
+
+// The subagents a card's OWNER session runs now (SessionLive.agents), for the card face's subagent tags: the
+// same cards ownerStatus tags (an owner and an assignee, not waiting for a worker, not done / cancelled), while that
+// session works; none read, none running, or a failed / unread poll → []
+export function ownerSubagents(
+  card: Pick<Card, "owner_session" | "assignee" | "waiting_for_worker">,
+  column: ColumnTypeKey,
+  sessions: Record<string, SessionLive> | null,
+): SubagentLive[] {
+  const s = card.owner_session;
+  if (!sessions || !s || !card.assignee || card.waiting_for_worker || column === "done" || column === "cancelled")
+    return [];
+  const l = sessions[s];
+  return l?.state === "working" ? (l.agents ?? []) : [];
 }
 
 export function liveLine(l: SessionLive, cardId: number): LiveLine {

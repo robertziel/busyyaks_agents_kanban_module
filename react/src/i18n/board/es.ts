@@ -96,6 +96,7 @@ export const es: Translation<typeof en, "es"> = {
   "live.runningATool": "ejecutando una herramienta",
   "live.tokens": "{tokens} tokens",
   "live.subagentCount": { one: "{n} subagente", many: "{n} de subagentes", other: "{n} subagentes" },
+  "subs.more": "+{n}",
   "live.announce.working": "está trabajando",
   "live.announce.blocked": "le está esperando",
   "live.announce.idle": "está inactiva",

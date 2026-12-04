@@ -5683,6 +5683,67 @@
   color: var(--ak-warn);
   background: rgba(var(--ak-warn-rgb), 0.14);
 }
+/* the owner session's running subagents (components/Subagents.tsx): one tag per subagent under the
+   owner's tag, hung off a thin line and drawn like it (blue: at work) — what it was sent to do, cut with "…", then its time — beside its face */
+.ak-root .kb-subtags {
+  display: grid;
+  justify-items: start;
+  gap: 3px;
+  margin: 3px 0 0 8px;
+  padding: 1px 0 1px 7px;
+  border-left: 1.5px solid color-mix(in srgb, var(--ak-working) 35%, transparent);
+  list-style: none;
+}
+.ak-root .kb-subtag {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 3px;
+  max-width: 100%;
+  min-width: 0;
+}
+/* the description wraps to two lines (it is what tells the subagents apart: a one-line ellipsis left ~14 characters);
+   the time stays on the first line's end */
+.ak-root .kb-subtag-pill {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 0.3em;
+  min-width: 0;
+  padding: 1px 0.5rem;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--ak-working);
+  background: color-mix(in srgb, var(--ak-working) 14%, transparent);
+}
+.ak-root .kb-subtag-what {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.ak-root .kb-subtag-time {
+  flex: none;
+  white-space: nowrap;
+}
+.ak-root .kb-subtag-time::before {
+  content: "· ";
+}
+.ak-root .kb-subtag > .ak-face {
+  flex: none;
+  margin-top: -1px;
+}
+.ak-root .kb-subtag-more {
+  padding: 1px 0.5rem;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--ak-working);
+  background: color-mix(in srgb, var(--ak-working) 8%, transparent);
+}
 @keyframes kb-here-in {
   from {
     opacity: 0;
