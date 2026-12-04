@@ -160,18 +160,26 @@ export function AgentLinks({
           {t("agentLinks.claude")}
         </a>
       )}
-      <CopyChip text={l.ssh_attach} className="itermcopy" title={t("agentLinks.copyIterm", { command: l.ssh_attach })}>
-        <span className="termlink">{t("agentLinks.iterm")}</span>
-      </CopyChip>
-      <a
-        className="termlink"
-        href={l.terminal_url}
-        target="_blank"
-        rel="noopener"
-        title={t("agentLinks.openTerminal", { session: name })}
-      >
-        {t("agentLinks.terminal")}
-      </a>
+      {l.ssh_attach && (
+        <CopyChip
+          text={l.ssh_attach}
+          className="itermcopy"
+          title={t("agentLinks.copyIterm", { command: l.ssh_attach })}
+        >
+          <span className="termlink">{t("agentLinks.iterm")}</span>
+        </CopyChip>
+      )}
+      {l.terminal_url && (
+        <a
+          className="termlink"
+          href={l.terminal_url}
+          target="_blank"
+          rel="noopener"
+          title={t("agentLinks.openTerminal", { session: name })}
+        >
+          {t("agentLinks.terminal")}
+        </a>
+      )}
     </span>
   );
 }

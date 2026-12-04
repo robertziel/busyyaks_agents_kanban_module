@@ -396,8 +396,8 @@ export type CardLink = {
 export type OwnerCandidate = { name: string; socket: string; state: string; engines: string[] };
 export type SessionLinks = {
   claude_url: string | null;
-  ssh_attach: string;
-  terminal_url: string;
+  ssh_attach: string | null; // null: the host has no attach command set — no iTerm button
+  terminal_url: string | null; // null: the host has no terminal URL set — no Terminal link
   model?: string | null;
 };
 // What an agent session does now (the host's sessionsLive port; SPEC § 1, § 9): its state, and — while it works and the host can
