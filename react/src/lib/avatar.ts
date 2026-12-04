@@ -26,11 +26,9 @@ export function avatarUrl(template: string, email: string): Promise<string> {
 export function usePersonAvatar(template: string | null | undefined, email: string): [string | null, () => void] {
   const [src, setSrc] = useState<string | null>(null);
   const usable = !!template && email.includes("@");
+  if (!usable && src !== null) setSrc(null); // adjusted in the render that sees the address stop being usable
   useEffect(() => {
-    if (!usable || !template) {
-      setSrc(null);
-      return;
-    }
+    if (!usable || !template) return;
     let live = true;
     void avatarUrl(template, email).then((u) => live && setSrc(missing.has(u) ? null : u));
     return () => {

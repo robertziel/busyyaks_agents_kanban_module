@@ -29,7 +29,7 @@ type Props = {
   children?: ReactNode; // trigger content; default = selected label + chevron
 };
 
-let closeOpen: (() => void) | null = null;
+let closeOpen: { id: string; close: () => void } | null = null; // the one open Select
 
 // The open <dialog> a trigger sits in (its menu is portalled there), or null.
 const dialogOf = (el: HTMLElement | null): HTMLDialogElement | null =>
@@ -51,24 +51,27 @@ export function Select({
   const menu = useRef<HTMLUListElement>(null);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
+  const [portal, setPortal] = useState<HTMLElement | null>(null); // where the open menu is portalled
   const [pos, setPos] = useState<{ left: number; top: number; minWidth: number } | null>(null);
   const typed = useRef({ s: "", at: 0 });
   const current = options.find((o) => o.value === value);
 
-  const close = useCallback((refocus: boolean) => {
-    setOpen(false);
-    setPos(null);
-    setActive(-1);
-    if (closeOpen === closeRef.current) closeOpen = null;
-    if (refocus) btn.current?.focus({ preventScroll: true });
-  }, []);
-  const closeRef = useRef<() => void>(() => close(false));
-  closeRef.current = () => close(false);
+  const close = useCallback(
+    (refocus: boolean) => {
+      setOpen(false);
+      setPos(null);
+      setActive(-1);
+      if (closeOpen?.id === id) closeOpen = null;
+      if (refocus) btn.current?.focus({ preventScroll: true });
+    },
+    [id],
+  );
 
   const openMenu = () => {
     if (disabled || open) return;
-    closeOpen?.();
-    closeOpen = closeRef.current;
+    closeOpen?.close();
+    closeOpen = { id, close: () => close(false) };
+    setPortal(dialogOf(btn.current) ?? document.body);
     setOpen(true);
     const i = options.findIndex((o) => o.value === value);
     setActive(i < 0 ? 0 : i);
@@ -227,6 +230,7 @@ export function Select({
         )}
       </button>
       {open &&
+        portal &&
         createPortal(
           <ul
             ref={menu}
@@ -268,7 +272,7 @@ export function Select({
               </li>
             ))}
           </ul>,
-          dialogOf(btn.current) ?? document.body,
+          portal,
         )}
     </>
   );

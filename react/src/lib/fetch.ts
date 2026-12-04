@@ -1,7 +1,7 @@
 // One async resource: what the api answered, the error it raised (kept beside the last good data, never in its
 // place), and a reload. Stale-while-revalidate at component scope — the library keeps no global cache, so two hosts
 // (or two boards on one page) never share state by accident.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 export type Resource<T> = {
   data: T | undefined;
@@ -17,7 +17,9 @@ export function useFetch<T>(fn: () => Promise<T>, deps: unknown[]): Resource<T> 
   const [error, setError] = useState<Error | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const latest = useRef(fn);
-  latest.current = fn;
+  useLayoutEffect(() => {
+    latest.current = fn;
+  });
   const seq = useRef(0);
   const newest = useRef<Promise<Error | null> | null>(null);
   const reload = useCallback((): Promise<Error | null> => {
@@ -41,23 +43,25 @@ export function useFetch<T>(fn: () => Promise<T>, deps: unknown[]): Resource<T> 
     newest.current = load;
     return load;
   }, []);
-  const version = useDepsVersion(deps);
+  // a new dependency list starts a load: `loading` is raised in the same render that sees the change
+  const version = useDepsVersion(deps, () => setLoading(true));
   useEffect(() => {
-    setLoading(true);
     void reload(); // never rejects: a failure is kept in `error`
   }, [version, reload]);
   return { data, error, loading: loading && data === undefined, reload };
 }
 
 // A counter that moves when `deps` changes — same length and every item Object.is-equal to the last render's, as React
-// compares a dependency list — so a caller-supplied list can drive an effect whose own list is a literal.
-function useDepsVersion(deps: unknown[]): number {
-  const last = useRef<{ deps: unknown[]; version: number } | null>(null);
-  const prev = last.current;
-  if (!prev || prev.deps.length !== deps.length || prev.deps.some((d, i) => !Object.is(d, deps[i]))) {
-    last.current = { deps, version: (prev?.version ?? 0) + 1 };
+// compares a dependency list — so a caller-supplied list can drive an effect whose own list is a literal. The previous
+// list lives in state and is adjusted during render (React's documented "adjust state on a change" pattern); `onChange`
+// runs in that same render, for the state that must move with the counter.
+function useDepsVersion(deps: unknown[], onChange: () => void): number {
+  const [last, setLast] = useState({ deps, version: 0 });
+  if (last.deps.length !== deps.length || last.deps.some((d, i) => !Object.is(d, deps[i]))) {
+    setLast({ deps, version: last.version + 1 });
+    onChange();
   }
-  return last.current!.version;
+  return last.version;
 }
 
 // A live poll's onChange from a resource's reload: rejects with the reload's error, so useLiveRev asks it again on

@@ -6,12 +6,13 @@
 // it listens on the document, so it reaches mentions outside the Board too. `load` is the host's card read (the
 // KanbanApi's card); each card is read once per `ttlMs` and a failed read is shown as the server's reason, never a guess.
 // Hover or keyboard focus opens it after `delayMs`; leaving both the mention and the panel closes it.
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { errMsg } from "../api";
 import { useFaceType } from "../host";
 import { t } from "../i18n/card";
 import { dueLabel, dueState } from "../lib/board";
+import { useNowMs } from "../lib/now";
 import { isoAgo } from "../lib/format";
 import { toneClass } from "../lib/links";
 import { mentionId, peekPlacement, PeekCache, shortName } from "../lib/peek";
@@ -26,7 +27,9 @@ export type CardPeekProps = {
   ttlMs?: number;
 };
 
-type Shown = { id: number; rect: DOMRect; tokens: [string, string][] };
+// `host`: where the panel is portalled — the top-layer <dialog> the mention sits in (the card dialog is modal: anything
+// outside it is under its backdrop), else <body>
+type Shown = { id: number; rect: DOMRect; tokens: [string, string][]; host: HTMLElement };
 type Read = { data: CardData } | { error: string } | null;
 
 const SELECTOR = "[data-card-id]";
@@ -44,10 +47,11 @@ function mentionAt(t: Element, focus: boolean): Element | null {
 export function CardPeek({ load, delayMs = 300, ttlMs = 30_000 }: CardPeekProps) {
   const [shown, setShown] = useState<Shown | null>(null);
   const [read, setRead] = useState<Read>(null);
-  const cache = useRef<PeekCache<CardData> | null>(null);
-  cache.current ??= new PeekCache<CardData>(ttlMs);
+  const [cache] = useState(() => new PeekCache<CardData>(ttlMs));
   const loadRef = useRef(load);
-  loadRef.current = load;
+  useLayoutEffect(() => {
+    loadRef.current = load;
+  });
   const openTimer = useRef<number | null>(null);
   const closeTimer = useRef<number | null>(null);
   const current = useRef<Element | null>(null);
@@ -60,7 +64,9 @@ export function CardPeek({ load, delayMs = 300, ttlMs = 30_000 }: CardPeekProps)
 
   const peekId = useId();
   const visible = useRef(false);
-  visible.current = shown != null;
+  useLayoutEffect(() => {
+    visible.current = shown != null;
+  });
 
   // closes the panel and unlinks it from its mention (aria-describedby)
   const close = useCallback(() => {
@@ -75,16 +81,21 @@ export function CardPeek({ load, delayMs = 300, ttlMs = 30_000 }: CardPeekProps)
       const id = mentionId(el.getAttribute("data-card-id"));
       if (id == null) return;
       el.setAttribute("aria-describedby", peekId);
-      setShown({ id, rect: el.getBoundingClientRect(), tokens: akTokens(getComputedStyle(el)) });
+      setShown({
+        id,
+        rect: el.getBoundingClientRect(),
+        tokens: akTokens(getComputedStyle(el)),
+        host: el.closest<HTMLElement>("dialog[open]") ?? document.body,
+      });
       setRead(null);
       cache
-        .current!.get(id, (n) => loadRef.current(n))
+        .get(id, (n) => loadRef.current(n))
         .then(
           (data) => setRead((r) => (current.current === el ? { data } : r)),
           (e: unknown) => setRead((r) => (current.current === el ? { error: errMsg(e) } : r)),
         );
     },
-    [peekId],
+    [peekId, cache],
   );
 
   useEffect(() => {
@@ -141,9 +152,6 @@ export function CardPeek({ load, delayMs = 300, ttlMs = 30_000 }: CardPeekProps)
   if (!shown) return null;
   const { arrow, ...place } = peekPlacement(shown.rect, { w: window.innerWidth, h: window.innerHeight });
   const style = { ...Object.fromEntries(shown.tokens), ...place, "--kb-peek-arrow": `${arrow}px` } as CSSProperties;
-  // the panel sits in a top-layer <dialog> when the mention is inside one (the card dialog is modal: anything outside
-  // it is under its backdrop), else in <body>
-  const host = (current.current?.closest("dialog[open]") as HTMLElement | null) ?? document.body;
   return createPortal(
     <div
       ref={panel}
@@ -165,13 +173,14 @@ export function CardPeek({ load, delayMs = 300, ttlMs = 30_000 }: CardPeekProps)
       </div>
       <i className="kb-peek-arrow" aria-hidden="true" />
     </div>,
-    host,
+    shown.host,
   );
 }
 
 const MAX_PRS = 2; // the panel is a glance: a card with more PRs says how many more
 
 function PeekBody({ id, read }: { id: number; read: Read }) {
+  const nowMs = useNowMs();
   const typeOf = useFaceType(read && "data" in read ? read.data.agents : undefined);
   // the id is known before the read: the panel opens with it and the card's shape (kanban.css .kb-peek-bone), which
   // show only when the read takes longer than a blink
@@ -198,7 +207,7 @@ function PeekBody({ id, read }: { id: number; read: Read }) {
     );
   const c = read.data.card;
   const who = c.assignee ?? c.owner_session;
-  const due = c.due ? { state: dueState(c.due, c.due_done, Date.now()), label: dueLabel(c.due, Date.now()) } : null;
+  const due = c.due ? { state: dueState(c.due, c.due_done, nowMs), label: dueLabel(c.due, nowMs) } : null;
   const prs = (read.data.links ?? []).filter((l) => l.kind === "pr");
   return (
     <>

@@ -3,7 +3,7 @@
 #   docker run --rm -v "$PWD":/app -w /app/ruby agents-kanban-ruby:dev bundle exec rake test:parallel   # SQLite
 #   docker run --rm -v "$PWD":/app -w /app/ruby -e DATABASE_URL=postgres://… agents-kanban-ruby:dev bundle exec rake test:parallel
 # ruby:3.4-slim = busyyaks's runtime; commonmarker ships a native extension, hence build-essential; libpq for pg.
-FROM ruby:3.4-slim
+FROM ruby:4.0-slim
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential libyaml-dev libpq-dev git sqlite3 \
  && rm -rf /var/lib/apt/lists/* && git config --system --add safe.directory '*'
 WORKDIR /app/ruby

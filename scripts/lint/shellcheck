@@ -10,7 +10,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 SRC=${LINT_SRC:-$PWD}
-IMAGE=koalaman/shellcheck:v0.10.0
+IMAGE=koalaman/shellcheck:v0.12.0
 
 files=()
 while IFS= read -r f; do files+=("$f"); done < <(git ls-files -z | xargs -0 scripts/lint/shell-files)

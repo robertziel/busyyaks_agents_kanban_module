@@ -134,6 +134,8 @@ describe("comment dictation", () => {
     await waitFor(() => expect(box).toHaveValue("Ship it today."), SLOW);
     expect(box).not.toHaveAttribute("readonly");
     expect(transcribe).toHaveBeenCalledTimes(1);
+    // the parent hears "not dictating" from an effect one commit after the text lands: Comment enables then
+    await waitFor(() => expect(screen.getByRole("button", { name: "Comment" })).toBeEnabled(), SLOW);
     fireEvent.click(screen.getByRole("button", { name: "Comment" }));
     await waitFor(() => expect(api.calls).toContain("comment 7 Ship it today."), SLOW);
   });
@@ -290,7 +292,7 @@ describe("comment dictation", () => {
     fireEvent.keyDown(box, { key: "Enter", code: "Enter", ctrlKey: true });
     await waitFor(() => expect(box).toHaveValue("Draft Ship"), SLOW);
     expect(api.calls).toEqual([]); // nothing was posted
-    expect(screen.getByRole("button", { name: "Comment" })).toBeEnabled();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Comment" })).toBeEnabled(), SLOW);
     // again, now stopped by Esc on the card: the dialog's cancel stops the mic instead of closing
     fireEvent.click(screen.getByRole("button", { name: "Dictate" }));
     await screen.findByText(/listening/, undefined, SLOW);

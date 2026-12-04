@@ -11,6 +11,7 @@
 // opened, so nothing typed or saved in between may exist. No dictation starts while an upload's placeholder is in the text.
 import {
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   type MutableRefObject,
@@ -119,11 +120,15 @@ export function MarkdownEditor({
   const picker = useRef<HTMLInputElement>(null);
   const [uploads, setUploads] = useState<Upload[]>([]);
   const uploadingRef = useRef(false); // an upload's placeholder is in the text: no dictation starts
-  uploadingRef.current = uploads.some((u) => !u.error);
+  useLayoutEffect(() => {
+    uploadingRef.current = uploads.some((u) => !u.error);
+  });
   const [dropping, setDropping] = useState(false);
   // the text as of the last change made here or by the parent: uploads finish later and must edit the current text
   const latest = useRef(value);
-  latest.current = value;
+  useLayoutEffect(() => {
+    latest.current = value;
+  });
   const setText = (t: string) => {
     latest.current = t;
     onChange(t);
@@ -144,7 +149,9 @@ export function MarkdownEditor({
   const kept = !!micErr?.retry; // a failed final pass kept the recording: Retry or Discard, nothing else
   const locked = dictating || kept; // read-only text, no tools, no upload, the parent's Save waits
   const keptRef = useRef(false);
-  keptRef.current = kept;
+  useLayoutEffect(() => {
+    keptRef.current = kept;
+  });
   // the text around the dictated words, as it was when the mic opened, and the words a failed pass had confirmed
   const span = useRef<{ before: string; after: string; confirmed: string }>({ before: "", after: "", confirmed: "" });
   const [warn, setWarn] = useState(false); // a window failed mid-recording: retried on the next one
@@ -156,7 +163,9 @@ export function MarkdownEditor({
   const landedTimer = useRef<number | null>(null);
   const ghost = useRef<HTMLDivElement>(null);
   const micState = useRef<MicState>("idle");
-  micState.current = mic;
+  useLayoutEffect(() => {
+    micState.current = mic;
+  });
   // closing the card releases the mic — also one still opening (alive = false: the opened mic is released at once)
   const alive = useRef(true);
   useEffect(() => {
@@ -264,7 +273,9 @@ export function MarkdownEditor({
   // push-to-talk: the held shortcut starts it; its key-up (the key or a modifier), or the window losing the focus (a
   // key-up that will never come), stops it — also when released before the microphone finished opening
   const toggleRef = useRef(toggleDictation);
-  toggleRef.current = toggleDictation;
+  useLayoutEffect(() => {
+    toggleRef.current = toggleDictation;
+  });
   const release = useRef<(() => void) | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const hold = (combo: KeyCombo) => {
@@ -298,7 +309,9 @@ export function MarkdownEditor({
   };
   useEffect(() => () => release.current?.(), []);
   const holdRef = useRef(hold);
-  holdRef.current = hold;
+  useLayoutEffect(() => {
+    holdRef.current = hold;
+  });
   // an editor opened on a text (the description's Edit) starts with the caret at its end: typing or dictating goes after
   // what is there, never in front of it (card 662)
   const focusAtOpen = useRef(autoFocus); // read once, when the editor opens
@@ -307,21 +320,23 @@ export function MarkdownEditor({
     if (focusAtOpen.current && el) el.setSelectionRange(el.value.length, el.value.length);
   }, []);
   // a layout effect: the handle exists as soon as the box is on screen, so a shortcut pressed right away is not lost
-  useLayoutEffect(() => {
-    if (!dictateToggle) return;
-    dictateToggle.current = canDictate
-      ? { toggle: () => void toggleRef.current(), hold: (c) => holdRef.current(c) }
-      : null;
-    return () => {
-      dictateToggle.current = null;
-    };
-  }, [dictateToggle, canDictate]);
+  useImperativeHandle<DictateHandle | null, DictateHandle | null>(
+    dictateToggle,
+    () => (canDictate ? { toggle: () => void toggleRef.current(), hold: (c) => holdRef.current(c) } : null),
+    [canDictate],
+  );
 
+  // a new text, tab or api drops the last preview and its error in the render that sees it
+  const previewDeps = [tab, value, inline, api] as const;
+  const [previewSeen, setPreviewSeen] = useState(previewDeps);
+  if (previewSeen.some((d, i) => !Object.is(d, previewDeps[i]))) {
+    setPreviewSeen(previewDeps);
+    setHtml(null);
+    setErr(null);
+  }
   useEffect(() => {
     if (tab !== "preview") return;
     let live = true;
-    setHtml(null);
-    setErr(null);
     api.markdownPreview(value, !!inline).then(
       (h) => live && setHtml(h),
       (e: unknown) => live && setErr(errMsg(e)),
@@ -480,7 +495,7 @@ export function MarkdownEditor({
         <div className="mde-kit">
           {tab === "write" && (
             // while dictating the tools step aside: out of the tab order and of the accessibility tree
-            <div className="mde-tools" aria-hidden={locked || undefined} {...(locked ? { inert: "" } : {})}>
+            <div className="mde-tools" aria-hidden={locked || undefined} inert={locked}>
               {TOOLS.map((tool) => (
                 <button
                   type="button"

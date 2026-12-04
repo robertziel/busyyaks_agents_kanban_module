@@ -3,7 +3,7 @@
 // you speak; once the recording stops the final text is set and onDone runs. `abort` lets the recording and a final pass
 // still answering go: nothing they return is written, and onDone's `current()` turns false so an async step that
 // finishes later does nothing visible.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { errMsg } from "../api";
 import { t } from "../i18n/card";
 import {
@@ -41,9 +41,13 @@ export function useDictation({ dictation, text, setText, onDone }: Options): Fie
   const rec = useRef<Dictation | null>(null); // the recording, or its final pass while it is transcribed
   const gen = useRef(0); // bumped by abort: an opening mic or a final pass that answers after it writes nothing
   const phaseRef = useRef<MicPhase>("idle");
-  phaseRef.current = phase;
+  useLayoutEffect(() => {
+    phaseRef.current = phase;
+  });
   const latest = useRef({ text, setText, onDone });
-  latest.current = { text, setText, onDone };
+  useLayoutEffect(() => {
+    latest.current = { text, setText, onDone };
+  });
   const lead = useRef("");
 
   const abort = () => {
@@ -55,7 +59,9 @@ export function useDictation({ dictation, text, setText, onDone }: Options): Fie
     setPhase("idle");
   };
   const abortRef = useRef(abort);
-  abortRef.current = abort;
+  useLayoutEffect(() => {
+    abortRef.current = abort;
+  });
   useEffect(() => () => abortRef.current(), []);
 
   const toggle = async (): Promise<void> => {

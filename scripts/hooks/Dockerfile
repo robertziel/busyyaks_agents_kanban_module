@@ -3,7 +3,7 @@
 # runs), ESLint + Prettier with react/'s node_modules (npm ci of react/package-lock.json — the packages CI's react
 # stage installs), gitleaks (the version CI's secrets stage runs) and ShellCheck (the version CI's lint stage runs).
 # scripts/hooks/image tags it by the hash of every input and rebuilds on change; the build context is those inputs alone.
-FROM node:22-slim AS node
+FROM node:26-slim AS node
 WORKDIR /deps
 # vendor/ + .npmrc: the patched picomatch the lockfile pins (react/vendor/picomatch/VENDOR.md)
 COPY react/package.json react/package-lock.json react/.npmrc ./
@@ -12,9 +12,9 @@ RUN npm ci --no-audit --no-fund
 
 FROM zricethezav/gitleaks:v8.30.1 AS gitleaks
 
-FROM koalaman/shellcheck:v0.10.0 AS shellcheck
+FROM koalaman/shellcheck:v0.12.0 AS shellcheck
 
-FROM ruby:3.4-slim
+FROM ruby:4.0-slim
 # git: overcommit, the staged snapshot and gitleaks; procps: overcommit reads its parent command (`ps`);
 # build-essential: native extensions of the :lint gems
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential git procps \

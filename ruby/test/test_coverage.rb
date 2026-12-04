@@ -36,8 +36,7 @@ module TestCoverage
     SimpleCov.root ROOT
     SimpleCov.coverage_dir dir
     SimpleCov.enable_coverage :branch
-    SimpleCov.track_files "lib/**/*.rb"
-    SimpleCov.add_filter %r{\A/test/}
+    SimpleCov.cover "lib/**/*.rb" # every lib file, loaded or not; the report holds only these
   end
 
   # In worker `index`, before any test file loads: measure, and at exit only store this worker's result.

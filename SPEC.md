@@ -1,7 +1,7 @@
 # agents_kanban — the contract
 
 One kanban engine for boards that agents and an operator share, embedded by any host app (the suites cover Sequel on
-SQLite and on Postgres, React 18; one host may mount several React apps). Nothing in it is a
+SQLite and on Postgres, React 19; one host may mount several React apps). Nothing in it is a
 server, a route, a daemon or a deploy; the host owns transport, auth, identity and capture. Where this file and the
 code disagree, `ruby/` + `fixtures/` win and the fix starts there.
 

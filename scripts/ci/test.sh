@@ -9,7 +9,7 @@
 #                                    (ruby/test/test_coverage.rb; ruby-pg likewise)
 #   scripts/ci/test.sh ruby-pg       the Ruby suite on Postgres 16 (a throwaway server, one database per worker)
 #   scripts/ci/test.sh react         the React port: npm ci → tsc --noEmit → eslint (0 warnings) → prettier --check (every
-#                                    TS/TSX/JS/CSS/JSON file, react/ + fixtures/) → vitest run, in node:22-slim
+#                                    TS/TSX/JS/CSS/JSON file, react/ + fixtures/) → vitest run, in node:26-slim
 #   scripts/ci/test.sh audit         dependency advisories: bundle-audit check --update (ruby/Gemfile.lock, in the
 #                                    agents-kanban-lint image) + npm audit --audit-level=low (react/package-lock.json).
 #                                    Any finding fails it — never ignored or baselined, fixed by upgrading. Needs network
@@ -40,9 +40,9 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 SRC=$PWD
-DOCKER_IMAGE=docker:28.5.2-cli   # for the chown (any image with a shell would do; this one is already pulled)
-NODE_IMAGE=node:22-slim          # react/Dockerfile's base
-PG_IMAGE=postgres:16-alpine      # README § Test
+DOCKER_IMAGE=docker:29.10.1-cli   # for the chown (any image with a shell would do; this one is already pulled)
+NODE_IMAGE=node:26-slim          # react/Dockerfile's base
+PG_IMAGE=postgres:19-alpine      # README § Test
 GITLEAKS_IMAGE=zricethezav/gitleaks:v8.30.1
 
 # scripts/ci/runner.env: the public runner's CPU count, the one place it is written. Its one key, a positive integer; a
@@ -116,7 +116,7 @@ ruby-sqlite_suite() {
 
 ruby-pg_suite() {
   local pg="$NAME-postgres" status=0
-  docker run -d --rm --name "$pg" --tmpfs /var/lib/postgresql/data -e POSTGRES_PASSWORD=ci -e POSTGRES_DB=ak \
+  docker run -d --rm --name "$pg" --tmpfs /var/lib/postgresql -e POSTGRES_PASSWORD=ci -e POSTGRES_DB=ak \
     "$PG_IMAGE" -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=500 >/dev/null
   # the suite joins the server's network namespace: localhost, no address to look up, nothing published
   docker run --rm --network "container:$pg" "$PG_IMAGE" sh -c \

@@ -15,6 +15,9 @@ All notable changes to busyyaks_agents_kanban_module are recorded here. The form
   runs on the head handed over — the card waits in the gate held "waiting for CI", the Approve still waits for green,
   the gate watch says "ready for your approval" on green and pings the owner on red. Unread, red or stuck CI is refused
   as before. From inside such a gate, before the approval, the agent hands off again in place to re-pin the head.
+- **React 19** (was 18): `peerDependencies` are now `^19.0.0` (the toolbar's `inert` is the boolean attribute React 19 renders; React 18 does not). A host on React 18 stays on 0.4.0.
+- Every dependency at its latest stable release: commonmarker 3 (code blocks keep `<pre lang="…">`: `github_pre_lang` set), minitest 6 (+ minitest-mock), simplecov 1.3, RuboCop 1.93, Sequel 5.111; ESLint 10, eslint-plugin-react-hooks 7 (its new rules fixed in the components: refs read outside render, no setState in effects, a 30 s clock for due labels), Vitest 5, jsdom 31, jest-dom 8, TypeScript 6.0 (7.0 ships no compiler API, which the i18n scanner needs, and typescript-eslint does not support it yet), Prettier 3.10.
+- The suite's images: Ruby 4.0, Node 26 LTS, PostgreSQL 19, ShellCheck 0.12.
 
 ## [0.4.0] - 2026-12-03
 

@@ -11,14 +11,14 @@ docker build -t agents-kanban-ruby:dev ruby
 docker run --rm -v "$PWD":/app -w /app/ruby agents-kanban-ruby:dev bundle exec rake test:parallel
 
 # Ruby suite on Postgres (one database ak_w<i> per worker)
-docker run -d --name ak-pg -e POSTGRES_PASSWORD=t -e POSTGRES_DB=ak postgres:16-alpine
+docker run -d --name ak-pg -e POSTGRES_PASSWORD=t -e POSTGRES_DB=ak postgres:19-alpine
 IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' ak-pg)
 docker run --rm -v "$PWD":/app -w /app/ruby -e DATABASE_URL=postgres://postgres:t@$IP/ak \
   agents-kanban-ruby:dev bundle exec rake test:parallel
 
 # React: install, then vitest, tsc, ESLint and Prettier (whole repo mounted: the tests read fixtures/)
 docker build -t agents-kanban-react:dev react
-docker run --rm -v "$PWD/react":/app -w /app node:22-slim npm install
+docker run --rm -v "$PWD/react":/app -w /app node:26-slim npm install
 docker run --rm -v "$PWD":/repo -w /repo/react agents-kanban-react:dev npx vitest run
 docker run --rm -v "$PWD":/repo -w /repo/react agents-kanban-react:dev npx tsc --noEmit
 docker run --rm -v "$PWD":/repo -w /repo/react agents-kanban-react:dev \
@@ -27,7 +27,7 @@ docker run --rm -v "$PWD":/repo -w /repo/react agents-kanban-react:dev npm run f
 
 # Lint
 scripts/lint/rubocop        # RuboCop 1.92.2 over the whole tree (-a autocorrects the safe offenses)
-scripts/lint/shellcheck     # ShellCheck v0.10.0 -S style over every tracked shell script, found by shebang
+scripts/lint/shellcheck     # ShellCheck v0.12.0 -S style over every tracked shell script, found by shebang
 ```
 
 - `rake test:parallel` = one worker process per CPU (`Etc.nprocessors`), each on its own SQLite file or Postgres
@@ -58,7 +58,7 @@ The same rules as busyyaks:
   `config/rubocop/cookpad.yml` (© Cookpad Inc., CC BY 3.0) + `.rubocop.yml` (the four plugin departments on;
   `ThreadSafety/NewThread` off, with its reason). Runs in the `agents-kanban-lint:<hash>` image (`scripts/lint/image`:
   `ruby/Gemfile` + `Gemfile.lock` + `scripts/lint/Dockerfile`).
-- **ShellCheck v0.10.0** `-S style` over every shell script found by its shebang (`scripts/lint/shell-files`), no
+- **ShellCheck v0.12.0** `-S style` over every shell script found by its shebang (`scripts/lint/shell-files`), no
   `.shellcheckrc`.
 - **0 offenses**: a new one is fixed, never disabled, excluded or baselined. The only Excludes are not Ruby code:
   `react/**`, `ruby/tmp`, `ruby/.bundle`.
@@ -97,7 +97,7 @@ points both at its own gist, or the badges stay upstream's.
 `.githooks/pre-commit` runs [overcommit](https://github.com/sds/overcommit) 0.75.0 (`.overcommit.yml`) inside the
 `agents-kanban-hooks:<hash>` image (`scripts/hooks/Dockerfile`: overcommit + RuboCop from `ruby/Gemfile.lock`'s
 `:lint` group, node 22 + `npm ci` of `react/package-lock.json` (ESLint, Prettier), gitleaks v8.30.1, ShellCheck
-v0.10.0). `scripts/hooks/image` tags it by the hash of every input and builds it on first use.
+v0.12.0). `scripts/hooks/image` tags it by the hash of every input and builds it on first use.
 
 ```bash
 git config core.hooksPath .githooks   # or a global pre-commit that execs the repo's .githooks/pre-commit

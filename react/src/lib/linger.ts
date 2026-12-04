@@ -1,7 +1,7 @@
 // Things that come and go (the agents at work on a card): one that left stays in the list, marked `leaving`, until
 // its exit animation ends — the caller's onAnimationEnd calls `gone(key)`. Under prefers-reduced-motion nothing
 // lingers: it is gone at once.
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 
 const REDUCED = "(prefers-reduced-motion: reduce)";
 
@@ -29,19 +29,23 @@ export function useLingering<T>(
   items: readonly T[],
   keyOf: (t: T) => string,
 ): { shown: Lingering<T>[]; gone: (key: string) => void } {
-  const prev = useRef<readonly T[]>([]);
-  const leavers = useRef(new Map<string, T>());
-  const [, bump] = useState(0);
-  // render reads the refs and works on a copy; the copy is committed only once React commits this render (a render it
-  // throws away changes nothing — no leaver is lost)
-  const next = new Map(leavers.current);
-  const shown = linger(prev.current, next, items, keyOf, window.matchMedia(REDUCED).matches);
-  useLayoutEffect(() => {
-    prev.current = items;
-    leavers.current = next;
-  });
+  // state, not refs: the previous items and the leavers are adjusted during render (React's documented pattern); a
+  // render React throws away changes nothing — no leaver is lost
+  const [prev, setPrev] = useState<readonly T[]>([]);
+  const [leavers, setLeavers] = useState(() => new Map<string, T>());
+  const next = new Map(leavers);
+  const shown = linger(prev, next, items, keyOf, window.matchMedia(REDUCED).matches);
+  if (prev.length !== items.length || prev.some((p, i) => !Object.is(p, items[i]))) {
+    setPrev(items);
+    setLeavers(next);
+  }
   const gone = useCallback((key: string) => {
-    if (leavers.current.delete(key)) bump((n) => n + 1);
+    setLeavers((m) => {
+      if (!m.has(key)) return m;
+      const n = new Map(m);
+      n.delete(key);
+      return n;
+    });
   }, []);
   return { shown, gone };
 }

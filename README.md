@@ -15,8 +15,8 @@ pinned sha.**
 [![coverage](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/robertziel/c8ad2b945aa9cbc99eddd0b28e98e400/raw/coverage.json)](#development)
 [![branch coverage](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/robertziel/c8ad2b945aa9cbc99eddd0b28e98e400/raw/branches.json)](#development)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
-[![Ruby 3.4](https://img.shields.io/badge/ruby-3.4-CC342D.svg)](#layout)
-[![React 18](https://img.shields.io/badge/react-18-61DAFB.svg)](#layout)
+[![Ruby 4.0](https://img.shields.io/badge/ruby-4.0-CC342D.svg)](#layout)
+[![React 19](https://img.shields.io/badge/react-19-61DAFB.svg)](#layout)
 [![SQLite · Postgres](https://img.shields.io/badge/db-SQLite%20%C2%B7%20Postgres-003B57.svg)](#layout)
 [![MCP](https://img.shields.io/badge/MCP-kanban__*%20tools-8A2BE2.svg)](#what-a-host-gets)
 

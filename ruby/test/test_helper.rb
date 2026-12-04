@@ -4,6 +4,7 @@
 # when the host gives one (docker run … -e DATABASE_URL=postgres://…). KANBAN_PREFIX exercises the table namespace
 # (defaults to "kb_" so a collision with a host table of the same name would show here).
 require "minitest/autorun"
+require "minitest/mock"
 require "sequel"
 require "json"
 require "tmpdir"

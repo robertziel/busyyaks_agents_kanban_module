@@ -54,6 +54,16 @@ export function ExpandChip({
   const panel = useRef<HTMLSpanElement>(null);
   const rowsId = useId();
 
+  // a closed chip carries no measurement: dropped in the render that sees it close, so the next open measures it bare
+  const [wasOpen, setWasOpen] = useState(open);
+  if (wasOpen !== open) {
+    setWasOpen(open);
+    if (!open) {
+      setShift(0);
+      setBoxMax(null);
+      setChipMax(null);
+    }
+  }
   const close = () => {
     setOpen(false);
     chip.current?.focus();
@@ -85,11 +95,7 @@ export function ExpandChip({
   // ancestor: the dialog's body) it moves left, never so far that the chip leaves its top line. A chip too near that
   // edge for the × beside it is cut short (an ellipsis; its model is in the rows) while the box is open.
   useLayoutEffect(() => {
-    if (!open) {
-      setShift(0);
-      setBoxMax(null);
-      return setChipMax(null);
-    }
+    if (!open) return;
     const p = panel.current?.getBoundingClientRect();
     const c = chip.current?.getBoundingClientRect();
     const x = panel.current?.querySelector(".kb-metrics-x")?.getBoundingClientRect();
