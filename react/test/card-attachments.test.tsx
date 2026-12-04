@@ -83,10 +83,10 @@ const activity: Activity[] = [
 
 const deleted: number[] = [];
 
-function fakeApi(): KanbanApi {
+function fakeApi(attachments: Attachment[] = files, events: Activity[] = activity): KanbanApi {
   const cardData: CardData = {
-    card: { ...theCard, attachments: files, description: "", description_html: "", checklists: [] },
-    activity,
+    card: { ...theCard, attachments, description: "", description_html: "", checklists: [] },
+    activity: events,
     pings: [],
     links: [],
   };
@@ -107,9 +107,15 @@ function fakeApi(): KanbanApi {
   });
 }
 
-const renderDialog = () =>
+const renderDialog = (attachments?: Attachment[], events?: Activity[]) =>
   render(
-    <Board api={fakeApi()} me="me" slug="g/r" view={{ card: 7, panel: null, archived: false }} onView={() => {}} />,
+    <Board
+      api={fakeApi(attachments, events)}
+      me="me"
+      slug="g/r"
+      view={{ card: 7, panel: null, archived: false }}
+      onView={() => {}}
+    />,
   );
 
 describe("card attachments", () => {
@@ -157,6 +163,92 @@ describe("card attachments", () => {
     fireEvent.click(within(box).getByRole("button", { name: "Yes" }));
     await waitFor(() => expect(deleted).toEqual([2]));
     expect(screen.queryByRole("dialog", { name: "shot2.png" })).toBeNull();
+  });
+
+  it("the lightbox steps through the card's pictures and videos, newest first: arrows, ← / →, a swipe; files are skipped", async () => {
+    const clip = file(4, "2026-11-18T13:00:00Z", {
+      filename: "run.webm",
+      content_type: "video/webm",
+      image: false,
+      video: true,
+    });
+    renderDialog([...files, clip]);
+    const row = await screen.findByRole("list", { name: "Attachments, newest first" });
+    fireEvent.click(within(row).getByRole("button", { name: "Play run.webm" }));
+    let box = screen.getByRole("dialog", { name: "run.webm" });
+    expect(within(box).getByText("1 / 3")).toBeInTheDocument(); // run.webm, shot2, shot1 — run.log is no picture
+    expect(within(box).getByRole("button", { name: "Previous" })).toBeDisabled();
+    // ← / → inside the player seek the video: never a step
+    fireEvent.keyDown(box.querySelector("video")!, { key: "ArrowRight" });
+    expect(screen.getByRole("dialog", { name: "run.webm" })).toBeInTheDocument();
+    fireEvent.click(within(box).getByRole("button", { name: "Next" }));
+    box = screen.getByRole("dialog", { name: "shot2.png" });
+    expect(within(box).getByText("2 / 3")).toBeInTheDocument();
+    expect(within(box).getByRole("img", { name: "shot2.png" })).toHaveAttribute("src", "/api/attachments/2");
+    // → from anywhere in the dialog; the last one reached: Next dimmed, the focus handed to Close (Esc still works)
+    const next = within(box).getByRole("button", { name: "Next" });
+    next.focus();
+    fireEvent.keyDown(next, { key: "ArrowRight" });
+    box = screen.getByRole("dialog", { name: "shot1.png" });
+    expect(within(box).getByText("3 / 3")).toBeInTheDocument();
+    expect(within(box).getByRole("button", { name: "Next" })).toBeDisabled();
+    expect(document.activeElement).toBe(within(box).getByRole("button", { name: "Close picture" }));
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" }); // past the last: stays
+    expect(screen.getByRole("dialog", { name: "shot1.png" })).toBeInTheDocument();
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
+    box = screen.getByRole("dialog", { name: "shot2.png" });
+    // a swipe to the right shows the newer one
+    fireEvent.touchStart(box, { touches: [{ clientX: 100 }] });
+    fireEvent.touchEnd(box, { changedTouches: [{ clientX: 220 }] });
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "run.webm" }), { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "run.webm" })).toBeNull();
+  });
+
+  it("a card's only picture opens alone: no arrows, no count", async () => {
+    renderDialog([files[0]!, files[2]!]);
+    const row = await screen.findByRole("list", { name: "Attachments, newest first" });
+    fireEvent.click(within(row).getByRole("button", { name: "Open shot1.png" }));
+    const box = screen.getByRole("dialog", { name: "shot1.png" });
+    expect(within(box).queryByRole("button", { name: "Next" })).toBeNull();
+    expect(within(box).queryByRole("button", { name: "Previous" })).toBeNull();
+    expect(within(box).queryByText(/\d+ \/ \d+/)).toBeNull();
+  });
+
+  it("a swipe that starts on the video player or the caption never steps (it is the player's scrub, a button's tap)", async () => {
+    const clip = file(4, "2026-11-18T13:00:00Z", {
+      filename: "run.webm",
+      content_type: "video/webm",
+      image: false,
+      video: true,
+    });
+    renderDialog([...files, clip]);
+    const row = await screen.findByRole("list", { name: "Attachments, newest first" });
+    fireEvent.click(within(row).getByRole("button", { name: "Play run.webm" }));
+    const box = screen.getByRole("dialog", { name: "run.webm" });
+    for (const el of [box.querySelector("video")!, box.querySelector("figcaption")!]) {
+      fireEvent.touchStart(el, { touches: [{ clientX: 220 }] });
+      fireEvent.touchEnd(el, { changedTouches: [{ clientX: 60 }] });
+      expect(screen.getByRole("dialog", { name: "run.webm" })).toBeInTheDocument();
+    }
+  });
+
+  it("a picture in a comment that is no attachment of this card opens alone: no arrows, no count", async () => {
+    const elsewhere: Activity = {
+      id: 40,
+      at: "2026-11-18T13:00:00Z",
+      kind: "comment",
+      author: "agent-1",
+      body: "![elsewhere.png](/api/attachments/99)",
+      body_html:
+        '<p><a class="kb-att-img" href="/api/attachments/99" data-attachment="99"><img src="/api/attachments/99" alt="elsewhere.png"></a></p>',
+    };
+    renderDialog(files, [...activity, elsewhere]);
+    await screen.findByRole("list", { name: "Attachments, newest first" });
+    fireEvent.click(await screen.findByRole("img", { name: "elsewhere.png" }));
+    const box = screen.getByRole("dialog", { name: "elsewhere.png" });
+    expect(within(box).queryByRole("button", { name: "Next" })).toBeNull();
+    expect(within(box).queryByRole("button", { name: "Previous" })).toBeNull();
+    expect(within(box).queryByText(/\d+ \/ \d+/)).toBeNull();
   });
 
   it("a tile's comment link brings the comment into view: centred, top-aligned when tall, re-aligned while pictures load", async () => {

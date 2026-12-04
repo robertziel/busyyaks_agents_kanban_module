@@ -473,6 +473,16 @@ function CardDetail({
   // one row of miniatures, the latest first; each file shown in the timeline where it was added: in its comment, or
   // (in no comment) on its "attached" event, which is then always shown. Declared before `comments`, which reads them.
   const strip = newestFirst(files);
+  // the lightbox steps through the card's pictures and videos in the strip's order (newest first): ← newer, → older
+  const media = strip.filter((a) => a.image || a.video);
+  const mediaAt = lightbox?.a ? media.findIndex((x) => x.id === lightbox.a?.id) : -1;
+  const stepMedia =
+    mediaAt < 0 || media.length < 2
+      ? undefined
+      : (by: -1 | 1) => {
+          const a = media[mediaAt + by];
+          if (a) setLightbox({ url: a.url, name: a.filename, a, video: a.video });
+        };
   const inComment = commentOf(files, data.activity);
   const evFiles = eventFiles(files, data.activity, inComment);
   const comments = [...data.activity].reverse().filter((e) => details || SPOKEN.has(e.kind) || evFiles.has(e.id));
@@ -1435,6 +1445,9 @@ function CardDetail({
       {lightbox && (
         <Lightbox
           {...lightbox}
+          step={stepMedia}
+          at={mediaAt + 1}
+          total={media.length}
           onClose={() => setLightbox(null)}
           deleteConfirm={deleteConfirm(lightbox.a && inComment.get(lightbox.a.id))}
           onDelete={
@@ -1567,6 +1580,9 @@ function Lightbox({
   onClose,
   onDelete,
   deleteConfirm: confirmText,
+  step,
+  at = 0,
+  total = 0,
 }: {
   url: string;
   name: string;
@@ -1575,12 +1591,46 @@ function Lightbox({
   onClose: () => void;
   onDelete?: () => void;
   deleteConfirm?: string;
+  /** another picture / video of the card: -1 the newer one, 1 the older one; absent = this one alone */
+  step?: (by: -1 | 1) => void;
+  /** this one's place among them, 1-based, and how many there are */
+  at?: number;
+  total?: number;
 }) {
   const close = useRef<HTMLButtonElement>(null);
+  const root = useRef<HTMLDivElement>(null);
   useEffect(() => close.current?.focus(), []);
+  const hasPrev = !!step && at > 1;
+  const hasNext = !!step && at < total;
+  // ← / → step while the lightbox is open, wherever the focus is (an arrow button that turned disabled drops it);
+  // not inside the video's own controls (← / → seek there) or a field
+  useEffect(() => {
+    if (!step) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      const el = e.target as HTMLElement | null;
+      if (el?.closest("video, input, textarea, select, [contenteditable='true']")) return;
+      const by = e.key === "ArrowLeft" ? -1 : 1;
+      if (by < 0 ? at <= 1 : at >= total) return;
+      e.preventDefault();
+      e.stopPropagation();
+      step(by);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [step, at, total]);
+  // an arrow button that turned disabled (the first / last one reached) hands the focus to Close, so Esc still works
+  useEffect(() => {
+    const f = document.activeElement as HTMLButtonElement | null;
+    if (f?.disabled && root.current?.contains(f)) close.current?.focus();
+  }, [at]);
+  // a swipe across the picture steps too (a phone has no arrow keys)
+  const touchX = useRef<number | null>(null);
   return (
     <div
-      className="kb-lightbox"
+      ref={root}
+      className={step ? "kb-lightbox kb-lb-steps" : "kb-lightbox"}
       role="dialog"
       aria-label={name}
       onClick={(e) => {
@@ -1593,15 +1643,45 @@ function Lightbox({
           onClose();
         }
       }}
+      onTouchStart={(e) => {
+        touchX.current = e.touches.length === 1 ? (e.touches[0]?.clientX ?? null) : null;
+      }}
+      onTouchEnd={(e) => {
+        const x0 = touchX.current;
+        touchX.current = null;
+        const x1 = e.changedTouches[0]?.clientX;
+        if (x0 == null || x1 == null || !step || (e.target as HTMLElement).closest("video, figcaption")) return;
+        const dx = x1 - x0;
+        if (Math.abs(dx) < SWIPE_PX) return;
+        if (dx > 0 && hasPrev) step(-1);
+        if (dx < 0 && hasNext) step(1);
+      }}
     >
+      {step && (
+        <button
+          type="button"
+          className="kb-lb-nav kb-lb-prev"
+          disabled={!hasPrev}
+          onClick={() => step(-1)}
+          aria-label={t("att.prev")}
+          title={t("att.prev")}
+        >
+          <KbIcon name="chevLeft" />
+        </button>
+      )}
       <figure>
         {video ? (
           // the browser's own player; Esc still closes the lightbox (the figure's key handler)
-          <video src={url} controls autoPlay playsInline aria-label={name} />
+          <video key={url} src={url} controls autoPlay playsInline aria-label={name} />
         ) : (
-          <img src={url} alt={name} />
+          <img key={url} src={url} alt={name} />
         )}
         <figcaption>
+          {step && (
+            <span className="kb-lb-at mono" aria-live="polite">
+              {t("att.position", { at, total })}
+            </span>
+          )}
           <span className="kb-att-name">{name}</span>
           {a && (
             <span className="muted">
@@ -1630,9 +1710,24 @@ function Lightbox({
           </button>
         </figcaption>
       </figure>
+      {step && (
+        <button
+          type="button"
+          className="kb-lb-nav kb-lb-next"
+          disabled={!hasNext}
+          onClick={() => step(1)}
+          aria-label={t("att.next")}
+          title={t("att.next")}
+        >
+          <KbIcon name="chevRight" />
+        </button>
+      )}
     </div>
   );
 }
+
+/** how far a finger travels across the lightbox before it counts as a swipe to the next / previous one */
+const SWIPE_PX = 48;
 
 function SideBtn({ icon, label, on, onClick }: { icon: IconName; label: string; on?: boolean; onClick: () => void }) {
   return (

@@ -10,6 +10,8 @@ All notable changes to busyyaks_agents_kanban_module are recorded here. The form
 
 - A host may send `null` for a session's `ssh_attach` or `terminal_url` (it has none set): the card leaves that
   button out instead of rendering one with an empty target.
+- The card dialog's lightbox steps to the card's next or previous picture or video: ‹ / › beside it, ← / →, or a
+  swipe on a phone; the caption shows which one of how many.
 - The card face shows one tag per subagent its owner session runs, under the owner's tag and drawn like it: what the
   subagent was sent to do and for how long, beside its face coloured by its role; the tag's title adds its name and
   tokens (`SessionLive.agents`, optional; `SubagentTags`).
