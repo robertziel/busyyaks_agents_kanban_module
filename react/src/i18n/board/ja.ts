@@ -84,6 +84,7 @@ export const ja: Translation<typeof en, "ja"> = {
   "live.runningATool": "ツールを実行中",
   "live.tokens": "{tokens} トークン",
   "live.subagentCount": { other: "サブエージェント {n}" },
+  "subs.more": "+{n}",
   "live.announce.working": "作業中です",
   "live.announce.blocked": "あなたを待っています",
   "live.announce.idle": "アイドルです",

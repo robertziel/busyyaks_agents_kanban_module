@@ -85,6 +85,7 @@ export const ko: Translation<typeof en, "ko"> = {
   "live.runningATool": "도구 실행 중",
   "live.tokens": "{tokens} 토큰",
   "live.subagentCount": { other: "하위 에이전트 {n}개" },
+  "subs.more": "+{n}",
   "live.announce.working": "작업 중입니다",
   "live.announce.blocked": "사용자를 기다리고 있습니다",
   "live.announce.idle": "유휴 상태입니다",

@@ -60,7 +60,15 @@ import {
   type FoldState,
 } from "../lib/fold";
 import { noListener } from "../lib/listen";
-import { ownerStatus, workingPhase, workingWords, type OwnerStatus, type WorkingPhase } from "../lib/agentLive";
+import {
+  ownerStatus,
+  ownerSubagents,
+  workingPhase,
+  workingWords,
+  type OwnerStatus,
+  type WorkingPhase,
+} from "../lib/agentLive";
+import { SubagentTags } from "./Subagents";
 import { faceType, moodOf } from "../lib/face";
 import { useLivePoll, useLiveRev } from "../lib/live";
 
@@ -75,6 +83,7 @@ import type {
   ColumnKey,
   SessionLinks,
   PresentAgent,
+  SubagentLive,
 } from "../types";
 import { Avatar, ErrorState, Loading } from "./Bits";
 import { HereNow } from "./Faces";
@@ -1097,6 +1106,7 @@ export function Board({
                               live={data.live_sessions ?? null}
                               working={workingPhase(c, col.type, working)}
                               status={ownerStatus(c, col.type, working)}
+                              subagents={ownerSubagents(c, col.type, working)}
                               listened={data.listened_columns}
                               links={data.session_links}
                               agents={data.agents}
@@ -1235,6 +1245,7 @@ type CardItemProps = {
   live: string[] | null; // live agent session names; null = launcher down (no "gone" claims)
   working: WorkingPhase | null; // what its owner session does now (the blue glow); null = no evidence / not working
   status: OwnerStatus | null; // the tag beside the assignee's face (lib/agentLive.ts ownerStatus); null = none
+  subagents: SubagentLive[]; // its owner session's running subagents (lib/agentLive.ts ownerSubagents): the stack
   listened: string[]; // columns where an assignee without an owner session is flagged "no listener"
   links: Record<string, SessionLinks> | undefined;
   agents: Record<string, string> | undefined; // agent name → agent type key (the faces' colours)
@@ -1261,6 +1272,7 @@ function CardItem({
   live,
   working,
   status,
+  subagents,
   listened,
   links,
   agents,
@@ -1520,6 +1532,8 @@ function CardItem({
             )}
           </span>
         </div>
+        {/* one tag per subagent its owner session runs, under the owner's tag */}
+        <SubagentTags agents={subagents} types={agents} />
       </li>
     </>
   );

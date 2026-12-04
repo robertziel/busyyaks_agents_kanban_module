@@ -8,6 +8,9 @@ All notable changes to busyyaks_agents_kanban_module are recorded here. The form
 
 ### Changed
 
+- The card face shows one tag per subagent its owner session runs, under the owner's tag and drawn like it: what the
+  subagent was sent to do and for how long, beside its face coloured by its role; the tag's title adds its name and
+  tokens (`SessionLive.agents`, optional; `SubagentTags`).
 - **Hand off while CI runs**: a handoff into a gate whose approval waits for green CI is taken while the PR's CI still
   runs on the head handed over — the card waits in the gate held "waiting for CI", the Approve still waits for green,
   the gate watch says "ready for your approval" on green and pings the owner on red. Unread, red or stuck CI is refused

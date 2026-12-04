@@ -100,6 +100,7 @@ export const pl: Translation<typeof en, "pl"> = {
   "live.runningATool": "uruchamia narzędzie",
   "live.tokens": "tokeny: {tokens}",
   "live.subagentCount": { one: "{n} subagent", few: "{n} subagenty", many: "{n} subagentów", other: "{n} subagenta" },
+  "subs.more": "+{n}",
   "live.announce.working": "pracuje",
   "live.announce.blocked": "czeka na Państwa",
   "live.announce.idle": "jest bezczynna",
