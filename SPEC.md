@@ -220,6 +220,10 @@ host's own ledger records each run. Prefix `""` = the unprefixed table names (a 
   React dialog shows a video as a thumbnail (its first frame, `preload="metadata"`) with a play button; a click — or a
   click on its file chip in rendered markdown — plays it in the lightbox with the browser's controls. The host's page
   CSP must allow `media-src` its own origin, and the host should answer `Range` requests so the player can seek.
+- The lightbox steps through the card's pictures and videos in the attachments row's order (newest first): ‹ / › buttons
+  beside it (dimmed at the first / last), ← / → anywhere in it except inside the video player (they seek there) or a
+  field, and a swipe across it; the caption counts `n / total`. A card with one picture or video, and a picture that is
+  not one of the card's attachments, open alone, without them.
 - A comment claims the author's own unlinked attachments it references; deleting the comment unlinks, never deletes.
 - Pings: one pending per card + session (a burst coalesces into the newest row nothing may have been typed from: any other may sit in the session's input, recognised by its exact text, so its text never changes; past `MAX_PING_TEXT` it opens the next pending row, no event is cut). **Delivery** (`Store#next_pings`): per session ONE attempt per pass; the order is (a) a row something may already have been typed from, (b) the operator's own rows (`answer`, `approve`, the operator's comment, `move`, `relay`), (c) lead events, (d) the rest, oldest first within each; the later rows wait for it, the give-up (counted from when the row could first be tried) releases the next, and a waiting row's `ping_json` carries `queued_behind: N` (the owner panel: "queued behind N earlier pings"). The `notify` port's answer may carry `typed: false` = nothing reached the session's input; absent or anything else, and a call that raised `Delivery::Unavailable`, counts as typed; never to the owner's own author; `relay` when a card
   gains an owner (the operator's undelivered comments since the last agent comment).

@@ -3725,6 +3725,72 @@
   width: 13px;
   height: 13px;
 }
+.ak-root .kb-lightbox .kb-lb-at {
+  flex: none;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+/* ← / → beside the picture: round, on the caption's mat, vertically centred; dimmed at the first / last one */
+.ak-root .kb-lightbox.kb-lb-steps {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  /* a horizontal swipe is ours (a step), never the browser's back / forward gesture or a scroll of the page behind */
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+.ak-root .kb-lb-nav {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  color: var(--ak-ink);
+  background: var(--ak-mat-card);
+  backdrop-filter: var(--ak-mat-blur);
+  -webkit-backdrop-filter: var(--ak-mat-blur);
+  box-shadow:
+    inset 0 0 0 0.5px var(--ak-line-strong),
+    var(--ak-shadow-card);
+}
+.ak-root .kb-lb-nav .ico {
+  width: 22px;
+  height: 22px;
+}
+.ak-root .kb-lb-nav:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+.ak-root .kb-lb-nav:focus-visible {
+  outline: 2px solid var(--ak-vivid-blue);
+  outline-offset: 2px;
+}
+.ak-root .kb-lb-nav:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+/* a phone: the picture keeps the full width, the arrows sit over its left / right edges */
+@media (max-width: 600px) {
+  .ak-root .kb-lightbox.kb-lb-steps {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 8px;
+  }
+  .ak-root .kb-lb-nav {
+    position: absolute;
+    top: 50%;
+    z-index: 1;
+    width: 36px;
+    height: 36px;
+    transform: translateY(-50%);
+  }
+  .ak-root .kb-lb-prev {
+    left: 12px;
+  }
+  .ak-root .kb-lb-next {
+    right: 12px;
+  }
+}
 
 .ak-root .md a.kb-att-img {
   display: inline-block;
