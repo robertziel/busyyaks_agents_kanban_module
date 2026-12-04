@@ -786,7 +786,7 @@ Newest first; a heading names the `Schema::VERSION` step when the change brought
 ### No schema step — folded summary, compact launch bar (React only)
 
 - New optional `<Board summary>`: `"full"` (default: a pill per column, then total, waiting for you, waiting for CI) or
-  `"folded"`: waiting for you, waiting for CI and blocked externally first; then the non-empty columns, consecutive
+  `"folded"`: waiting for you and waiting for CI first; then the non-empty columns, consecutive
   columns whose labels share a `<Group>: ` prefix (≥ 2 columns on the board) as one pill naming its non-empty members
   (`lib/summary.ts` `foldSummary`); the empty columns behind one `+N empty` toggle (`aria-expanded`; unfolded = every
   column in board order); total last. Groups come from the board's labels only.
@@ -961,7 +961,8 @@ Newest first; a heading names the `Schema::VERSION` step when the change brought
   `external`, `Store#waiting_counts` `external`, `Store#flagged_counts` counts `needs_operator` only. A card that is
   blocked AND asks still waits for the operator (the question does). Agents still cannot move a blocked card, the spawn
   queue still skips it, the reminder still fires.
-- React: `BoardData.external` ("N blocked externally" beside "waiting for you").
+- React: `BoardData.external` is not shown as a pill (nothing in it is the operator's to do); each
+  blocked card carries its `⛔ blocked: <reason>` badge.
 
 ### Public: Create PR on the local board (no schema step)
 

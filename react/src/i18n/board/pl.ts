@@ -347,8 +347,6 @@ export const pl: Translation<typeof en, "pl"> = {
   "held.ciTitle":
     "karty z bramek, których Approve teraz by nie przeszło (CI w toku, czerwone lub nieodczytane; nowe commity): nie są liczone",
   "held.ci": "{count} czeka na CI",
-  "held.externalTitle": "karty zablokowane przez coś poza tablicą (inna karta, CI, strona trzecia): nie są liczone",
-  "held.external": "{count} zablokowane z zewnątrz",
   "fold.hideTitle": "Zwiń puste kolumny",
   "fold.showTitle": "Pokaż puste kolumny: {columns}",
   "fold.hide": "zwiń puste",

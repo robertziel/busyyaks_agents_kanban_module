@@ -323,8 +323,6 @@ export const ko: Translation<typeof en, "ko"> = {
   "held.approved": "{count}개 승인됨 · 에이전트 진행 중",
   "held.ciTitle": "지금은 Approve가 통과하지 않을 게이트 카드 (CI 진행 중·실패·미확인, 새 커밋): 집계 제외",
   "held.ci": "{count}개 CI 대기",
-  "held.externalTitle": "보드 밖의 무언가(다른 카드, CI, 제3자)로 차단된 카드: 집계 제외",
-  "held.external": "{count}개 외부 차단",
   "fold.hideTitle": "빈 열 접기",
   "fold.showTitle": "빈 열 표시: {columns}",
   "fold.hide": "빈 열 접기",

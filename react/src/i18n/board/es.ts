@@ -343,8 +343,6 @@ export const es: Translation<typeof en, "es"> = {
   "held.ciTitle":
     "tarjetas de puerta cuyo Approve no pasaría ahora (CI en curso, en rojo o sin leer; commits nuevos): no se cuentan",
   "held.ci": "{count} esperan a CI",
-  "held.externalTitle": "tarjetas bloqueadas por algo fuera del tablero (otra tarjeta, CI, un tercero): no se cuentan",
-  "held.external": "{count} bloqueadas externamente",
   "fold.hideTitle": "Plegar las columnas vacías",
   "fold.showTitle": "Mostrar las columnas vacías: {columns}",
   "fold.hide": "plegar vacías",

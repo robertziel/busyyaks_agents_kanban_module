@@ -326,8 +326,6 @@ export const ja: Translation<typeof en, "ja"> = {
   "held.approved": "{count} 件承認済み · エージェント対応中",
   "held.ciTitle": "今は Approve が通らないゲートのカード (CI 実行中・失敗・未取得、新しいコミット): 数に含めません",
   "held.ci": "{count} 件が CI 待ち",
-  "held.externalTitle": "ボード外の要因 (別カード、CI、第三者) でブロックされたカード: 数に含めません",
-  "held.external": "{count} 件が外部ブロック",
   "fold.hideTitle": "空の列を折りたたむ",
   "fold.showTitle": "空の列を表示: {columns}",
   "fold.hide": "空列を隠す",
