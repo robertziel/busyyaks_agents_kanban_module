@@ -111,7 +111,7 @@ module AgentsKanban
 
     def render(md)
       extension = { table: true, strikethrough: true, autolink: true, tasklist: true, header_ids: "" }
-      Commonmarker.to_html(md.to_s, options: { render: { unsafe: false }, extension: extension },
+      Commonmarker.to_html(md.to_s, options: { render: { unsafe: false, github_pre_lang: true }, extension: extension },
                                     plugins: { syntax_highlighter: nil })
     end
 

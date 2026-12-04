@@ -1,6 +1,6 @@
 // ESLint for the React port: typescript-eslint's type-checked recommended rules + the React hooks
 // rules, over every source and test file. No file of ours is ignored and no rule is switched off; a finding is fixed.
-//   docker run --rm -v "$PWD":/app -w /app node:22-slim npm run lint
+//   docker run --rm -v "$PWD":/app -w /app node:26-slim npm run lint
 import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 import reactHooks from "eslint-plugin-react-hooks";

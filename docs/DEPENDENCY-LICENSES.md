@@ -5,33 +5,34 @@ bundle is published. Its dependencies are downloaded when a suite's image is bui
 `react/Dockerfile`, `scripts/lint/`, `scripts/hooks/`). Material that IS in the repository is listed in
 [`NOTICE`](../NOTICE).
 
-Read from the lockfiles at 0.4.0; re-check after a dependency change with the commands at the end.
+Read from the lockfiles after the dependency updates of 2026-12-03 (React 19, Ruby 4.0); re-check after a dependency change with the commands at the end.
 
-## Ruby gems (`ruby/Gemfile.lock`, 35 gems)
+## Ruby gems (`ruby/Gemfile.lock`, 36 gems)
 
 | License | Gems |
 |---|---|
-| MIT | 28 |
-| Ruby, or Ruby / BSD-2-Clause (dual) | 4 |
+| MIT | 27 |
+| Ruby, or Ruby / BSD-2-Clause (dual) | 5 |
 | BSD-2-Clause (`pg`, `rexml`), BSD-3-Clause (`sqlite3`) | 3 |
+| GPL-3.0-or-later | 1: `bundler-audit` 0.9.3 (group `lint`) |
 
-All permissive; nothing to act on. The runtime needs only `sequel` and `commonmarker` (MIT); the rest are test and
-lint tools, plus the host's own database driver.
+The runtime needs only `sequel` and `commonmarker` (MIT); the rest are test and lint tools, plus the host's own
+database driver. `bundler-audit` runs only in the lint image (CI's `audit` stage) as a separate program: nothing of it
+is linked into or shipped with the module, so its GPL terms reach only someone who distributes that tool.
 
-## npm packages (`react/package-lock.json`, 271 packages)
+## npm packages (`react/package-lock.json`, 253 packages)
 
-Two reach a host's bundle: the React port's one runtime dependency, **`@dagrejs/dagre` 3.1.3** (MIT, 17 KB min+gz —
-the layered layout of the workflow graph in `BoardEditor`) and its own dependency `@dagrejs/graphlib` 4.0.6 (MIT); a host
+Two reach a host's bundle: the React port's one runtime dependency, **`@dagrejs/dagre` 3.1.4** (MIT, 17 KB min+gz —
+the layered layout of the workflow graph in `BoardEditor`) and its own dependency `@dagrejs/graphlib` 4.0.8 (MIT); a host
 adds `@dagrejs/dagre` to its own package.json when it vendors `react/src`. Every other package is a build or test tool
-(`devDependencies` and theirs): `react` and `react-dom` are peer dependencies the host supplies. 216 MIT, 18
-Apache-2.0, 10 ISC, 11 BSD, and:
+(`devDependencies` and theirs): `react` and `react-dom` (19) are peer dependencies the host supplies. 194 MIT, 18
+Apache-2.0, 11 ISC, 11 BSD, and:
 
 | Package | License | Used for | Obligation |
 |---|---|---|---|
 | `lightningcss` 1.33.0 and its 11 platform binaries | MPL-2.0 | the CSS transformer of the Vite that vitest runs on | none: used unmodified at test time, not redistributed; MPL-2.0's file-level terms apply only to someone who distributes those files |
-| `minimatch` 11.0.5, `@isaacs/nonrecursive-glob-match` 1.1.0 | BlueOak-1.0.0 | glob matching inside ESLint and the TypeScript tooling | none: permissive; tooling only |
-| `argparse` 2.0.1 | Python-2.0 (PSF) | a dependency of ESLint's config loading (`js-yaml`) | none: permissive; tooling only |
-| `@csstools/color-helpers` 5.1.0 | MIT-0 | CSS colour parsing in jsdom's stylesheet support (tests) | none: MIT without the attribution clause |
+| `minimatch` 11.0.9 and 11.0.10, `@isaacs/nonrecursive-glob-match` 1.1.0, `lru-cache` 11.5.4 | BlueOak-1.0.0 | glob matching and caching inside ESLint, the TypeScript tooling and jsdom | none: permissive; tooling only |
+| `caniuse-lite` 1.0.30001829 | CC-BY-4.0 | browser-support data read by the build tools | none: data consulted at test time, not redistributed |
 
 No dependency is under a copyleft license whose terms reach the module's own code.
 

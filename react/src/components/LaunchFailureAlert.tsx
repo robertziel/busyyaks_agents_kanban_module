@@ -10,7 +10,7 @@
 // browser returns focus to where it was. Its .ak-root would reset the --ak-* tokens to the engine's defaults (and their
 // prefers-color-scheme dark set): it takes the values the host resolves on <html> instead (lib/theme.ts), so a host
 // theme on :root (busyyaks' skins) applies; a host with no tokens there keeps the defaults.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t, tx } from "../i18n/board";
 import { isoAt } from "../lib/format";
 import { unseenFailures } from "../lib/launch";
@@ -56,7 +56,9 @@ export function LaunchFailureAlert({
     setSeen(next);
   };
   const onDismiss = useRef(dismiss);
-  onDismiss.current = dismiss;
+  useLayoutEffect(() => {
+    onDismiss.current = dismiss;
+  });
   useEffect(() => {
     const d = ref.current;
     if (!open || !d) return;

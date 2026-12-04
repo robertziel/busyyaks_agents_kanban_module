@@ -43,6 +43,7 @@ import {
 import { edgeBands, edgeScroller, glideTo, nearestStart, stepRoom, stepStart, type EdgeBands } from "../lib/autoscroll";
 import { approvedQueueText, cardFaceClass, carriedOnText, dictatedCard, splitCard } from "../lib/card";
 import type { DictationApi } from "../lib/dictation";
+import { useNowMs } from "../lib/now";
 import { comboLabel, isMac, type KeyCombo } from "../lib/shortcut";
 import { refreshOrThrow, useFetch } from "../lib/fetch";
 import { buttonText, leadEnded } from "../lib/launch";
@@ -186,6 +187,7 @@ export function Board({
     [api, slug, showArchived, showOnHold],
   );
   const [err, setErr] = useState<string | null>(null);
+  const nowMs = useNowMs();
   const [showEmpty, setShowEmpty] = useState(false); // summary="folded": the empty columns unfolded
   const [drag, setDrag] = useState<Drag | null>(null);
   const [over, setOver] = useState<Over | null>(null);
@@ -225,31 +227,36 @@ export function Board({
   // a list that folds or opens animates for FOLD_ANIM_MS (kanban.css kb-unfold / kb-fold; none under reduced motion):
   // the keys whose state changed since the last render that had a board, kept until the animation ends
   const [foldAnim, setFoldAnim] = useState<Record<ColumnKey, "fold" | "unfold">>({});
-  const prevCollapsed = useRef<ColumnKey[] | null>(null);
-  // the timer that ends the animation lives outside the effect: a board poll re-runs the effect (a new `collapsed`
-  // array) and must not cancel it — only a new change restarts it, and unmounting clears it
+  const [prevCollapsed, setPrevCollapsed] = useState<ColumnKey[] | null>(null);
+  // the timer that ends the animation lives outside the effect: a board poll re-runs nothing here (only a new change
+  // makes a new `foldAnim`) and must not cancel it — only a new change restarts it, and unmounting clears it
   const foldAnimTimer = useRef<number | null>(null);
-  // a LAYOUT effect: its state update re-renders before the browser paints, so the first painted frame of a list that
-  // opens or folds already carries its animation class (a plain effect painted it once at its end state first)
-  useLayoutEffect(() => {
-    if (!data) return;
-    const prev = prevCollapsed.current;
-    prevCollapsed.current = collapsed;
-    if (!prev) return; // the first load moves nothing
-    const changed: Record<ColumnKey, "fold" | "unfold"> = {};
-    for (const c of data.columns) {
-      const was = prev.includes(c.column);
-      const is = collapsed.includes(c.column);
-      if (was !== is) changed[c.column] = is ? "fold" : "unfold";
+  // adjusted DURING render, so the first painted frame of a list that opens or folds already carries its animation
+  // class (a plain effect painted it once at its end state first)
+  if (data) {
+    if (!prevCollapsed) {
+      setPrevCollapsed(collapsed); // the first load moves nothing
+    } else {
+      const changed: Record<ColumnKey, "fold" | "unfold"> = {};
+      for (const c of data.columns) {
+        const was = prevCollapsed.includes(c.column);
+        const is = collapsed.includes(c.column);
+        if (was !== is) changed[c.column] = is ? "fold" : "unfold";
+      }
+      if (Object.keys(changed).length) {
+        setPrevCollapsed(collapsed);
+        setFoldAnim(changed);
+      }
     }
-    if (!Object.keys(changed).length) return;
-    setFoldAnim(changed);
+  }
+  useEffect(() => {
+    if (!Object.keys(foldAnim).length) return;
     if (foldAnimTimer.current != null) window.clearTimeout(foldAnimTimer.current);
     foldAnimTimer.current = window.setTimeout(() => {
       foldAnimTimer.current = null;
       setFoldAnim({});
     }, FOLD_ANIM_MS);
-  }, [collapsed, data]);
+  }, [foldAnim]);
   useEffect(
     () => () => {
       if (foldAnimTimer.current != null) window.clearTimeout(foldAnimTimer.current);
@@ -260,9 +267,10 @@ export function Board({
   // is open the request ends whether or not the card is there (a poll moved or archived it, a filter or the older
   // cards' fold hides it): it never fires later, somewhere else
   const [reveal, setReveal] = useState<{ id: number; column: ColumnKey } | null>(null);
+  const revealed = useRef<typeof reveal>(null); // the request already carried out: it never fires again
   useEffect(() => {
-    if (reveal == null || collapsed.includes(reveal.column)) return; // its list has not opened yet
-    setReveal(null);
+    if (reveal == null || collapsed.includes(reveal.column) || revealed.current === reveal) return; // list not open yet
+    revealed.current = reveal;
     const el = root.current?.querySelector<HTMLElement>(
       `.kb-col[data-col="${reveal.column}"] .kb-card[data-id="${reveal.id}"]`,
     );
@@ -302,6 +310,8 @@ export function Board({
   // list start (snapping back on at once would jump there).
   const dragging = drag !== null;
   const [settling, setSettling] = useState(false);
+  // raised in the render that sees the drag start, so snapping is off before the drop's render takes `drag` away
+  if (dragging && !settling) setSettling(true);
   const cancelGlide = useRef<() => void>(() => {});
   // the edge bands: where a dragged card scrolls the lists, shown on each side they can still scroll toward
   const [edge, setEdge] = useState<EdgeBands | null>(null);
@@ -310,7 +320,6 @@ export function Board({
     const el = kbRef.current;
     if (!el) throw new Error("kanban: a card is dragged but the board's lists are not mounted");
     cancelGlide.current();
-    setSettling(true); // set before the drop's render takes `drag` away, so snapping stays off through it
     const s = edgeScroller(el, (x, y) => {
       const list = document.elementFromPoint(x, y)?.closest<HTMLElement>("ol.kb-list");
       const col = list?.closest<HTMLElement>("[data-col]")?.dataset.col;
@@ -396,7 +405,10 @@ export function Board({
   // NOT while a column's "Add a card" composer is open: it stays open after each add (Trello), its draft is local
   // state a refetch never touches, and pausing on it froze the board until a page reload.
   const pause = useRef(false);
-  pause.current = drag !== null || busy !== null;
+  const paused = drag !== null || busy !== null;
+  useLayoutEffect(() => {
+    pause.current = paused;
+  });
   const live = useLiveRev(
     () => api.boardRev(slug, { archived: showArchived, onHold: showOnHold }),
     refreshOrThrow(reload),
@@ -518,7 +530,7 @@ export function Board({
   };
 
   // ── keyboard (document-level; never while typing, in a menu (a host's or the engine's) or with the card dialog open) ─────────────────
-  keyHandler.current = (e: KeyboardEvent) => {
+  const onKey = (e: KeyboardEvent) => {
     if (!data || openId) return;
     const t = e.target as HTMLElement | null;
     if (
@@ -591,6 +603,9 @@ export function Board({
       return void act(card.id, () => api.assign(card.id, card.assignee === me ? "" : me));
     }
   };
+  useLayoutEffect(() => {
+    keyHandler.current = onKey;
+  });
 
   if (loading) return <Loading what={t("board.what")} />;
   if (error && !data) {
@@ -619,7 +634,6 @@ export function Board({
   if (!data || !host || !config || !board) return null;
   const theme = config.theme as CSSProperties;
 
-  const nowMs = Date.now();
   const cols = data.columns;
   const bm = data.backlog_md;
   const bmByCol = new Map<ColumnKey | null, BacklogTask[]>();
@@ -1801,7 +1815,9 @@ function QuickAdd({ api, slug, column, colLabel, open, setOpen, onAdded, onError
   const micErr = voice.error;
   // the box closed another way (another list's "+ Add a card", the n key, a list menu's Add): the mic stops with it
   const abortRef = useRef(voice.abort);
-  abortRef.current = voice.abort;
+  useLayoutEffect(() => {
+    abortRef.current = voice.abort;
+  });
   useEffect(() => {
     if (!open) abortRef.current();
   }, [open]);

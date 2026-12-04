@@ -1,3 +1,4 @@
+import "./jsdom-animation-event";
 import "@testing-library/jest-dom/vitest";
 import { configure } from "@testing-library/react";
 

@@ -5,7 +5,16 @@
 // The host injects the api and the viewer (host.tsx); the board config (columns, gates) comes with the board JSON.
 // Attachments: the sidebar Attach button, a file dropped anywhere on the dialog, or pasted / dropped into an editor (which
 // inserts the snippet) — each upload shows its progress and, on failure, the server's reason. Pictures open in a lightbox.
-import { useCallback, useEffect, useRef, useState, type FormEvent, type MutableRefObject, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type MutableRefObject,
+  type ReactNode,
+} from "react";
 import { errMsg } from "../api";
 import { colLabel as labelOf, useFaceType, useKanbanHost } from "../host";
 import { t, tx } from "../i18n/card";
@@ -13,6 +22,7 @@ import { commentOf, dragHasFiles, eventFiles, filesOf, formatBytes, newestFirst 
 import { dueLabel, dueState, fromLocalInput, ownerSessionAllowed, toLocalInput } from "../lib/board";
 import { activityAnchor, activityAnchorId, jumpNeedsDetails, jumpTo, SPOKEN } from "../lib/card";
 import { refreshOrThrow, useFetch } from "../lib/fetch";
+import { useNowMs } from "../lib/now";
 import { isoAt } from "../lib/format";
 import { locale } from "../lib/i18n";
 import { pingLine } from "../lib/listen";
@@ -75,7 +85,9 @@ export function CardDialog(props: DialogProps) {
   // editor that keeps its keys to itself, a menu), the key reaches it — as the Settings page's recorder reads it.
   const dictateComment = useRef<DictateHandle | null>(null);
   const shortcut = useRef(props.dictationShortcut);
-  shortcut.current = props.dictationShortcut;
+  useLayoutEffect(() => {
+    shortcut.current = props.dictationShortcut;
+  });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const key = shortcut.current;
@@ -111,7 +123,9 @@ export function CardDialog(props: DialogProps) {
   // The modal opens once per card id, not on every render: the host passes a new onClose closure each time, so Esc
   // reads the CURRENT one from a ref instead of re-running the effect (which would close and reopen the dialog).
   const onClose = useRef(props.onClose);
-  onClose.current = props.onClose;
+  useLayoutEffect(() => {
+    onClose.current = props.onClose;
+  });
   const { id } = props;
   useEffect(() => {
     const d = ref.current;
@@ -158,7 +172,7 @@ function Mentions({ text, parts }: { text: string; parts?: MentionPart[] | null 
             {p.text}
           </span>
         ) : (
-          <span key={i}>{p.text}</span>
+          p.text // a bare text node: an accessible name keeps the spaces around a mention ("Hold #5 first")
         ),
       )}
     </>
@@ -254,7 +268,10 @@ function CardDetail({
   // comment (drafts are local state, a refresh never touches them). Paused only while a save is in flight.
   // (The title input is always seeded, so `title !== null` must never pause: it froze polling for good.)
   const pause = useRef(false);
-  pause.current = busy;
+  useLayoutEffect(() => {
+    pause.current = busy;
+  });
+  const nowMs = useNowMs();
   const seenTitle = useRef<string | null>(null);
   useLiveRev(() => api.cardRev(id), refreshOrThrow(reload), { paused: () => pause.current });
   // what the card's agent sessions do now (the host's optional sessionsLive port): the owner's line above the newest
@@ -375,15 +392,18 @@ function CardDetail({
   });
   const titleDictating = titleVoice.phase !== "idle";
   const titleStop = useRef(titleVoice.toggle);
-  titleStop.current = titleVoice.toggle;
+  useLayoutEffect(() => {
+    titleStop.current = titleVoice.toggle;
+  });
   useEffect(
     () => onDictating("title", titleDictating ? () => void titleStop.current() : null),
     [titleDictating, onDictating],
   );
   // the description editor closed while it dictated (its Cancel): nothing is left to stop
+  if (desc == null && descDictating) setDescDictating(false);
   useEffect(() => {
-    if (desc == null && descDictating) descDictatingChanged(false);
-  }, [desc, descDictating, descDictatingChanged]);
+    if (desc == null) onDictating("description", null);
+  }, [desc, onDictating]);
   // the operator takes an assigned PR off the card, with the reason typed into the rail row's form (logged on the
   // card) → null, or the refusal's text for the form to show
   const unassignPr = async (l: CardLink, reason: string): Promise<string | null> => {
@@ -434,7 +454,7 @@ function CardDetail({
     if (m) void run(() => api.move(id, m.move));
   };
   const colorOf = new Map(board.labels.map((l) => [l.name, l.color]));
-  const ds = dueState(c.due, c.due_done, Date.now());
+  const ds = dueState(c.due, c.due_done, nowMs);
 
   const saveTitle = () => {
     const v = title.trim();
@@ -663,7 +683,7 @@ function CardDetail({
                     aria-label={t("facts.dueComplete")}
                   />
                   <button type="button" onClick={() => setPanel("due")}>
-                    {dueLabel(c.due, Date.now())}
+                    {dueLabel(c.due, nowMs)}
                   </button>
                   {ds === "overdue" && <b>{t("facts.overdue")}</b>}
                   {ds === "soon" && <b>{t("facts.dueSoon")}</b>}
@@ -1389,8 +1409,7 @@ function CardDetail({
                       >
                         <KbIcon name="skip" />
                         <span className="kb-force-txt">
-                          <b>{t("move.force")}</b>
-                          <small>{t("move.skipCi")}</small>
+                          <b>{t("move.force")}</b> <small>{t("move.skipCi")}</small>
                         </span>
                       </button>
                     )}

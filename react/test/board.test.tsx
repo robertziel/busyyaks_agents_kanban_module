@@ -1018,8 +1018,8 @@ describe("Board", () => {
     expect(pills[0]).toMatch(/^\d+ waiting for you$/);
     expect(pills[1]).toBe("1 waiting for CI");
     expect(pills).toContain("Backlog 1");
-    expect(pills.find((t) => t!.startsWith("Local"))).toBe("Local 2Human review 2");
-    expect(pills.find((t) => t!.startsWith("Public"))).toBe("Public 1Create PR 1");
+    expect(pills.find((t) => t.startsWith("Local"))).toBe("Local 2Human review 2");
+    expect(pills.find((t) => t.startsWith("Public"))).toBe("Public 1Create PR 1");
     expect(pills.at(-1)).toBe("total 4");
     expect(within(sum as HTMLElement).queryByText("To do")).toBeNull();
     const fold = within(sum as HTMLElement).getByRole("button", { name: /^\+\d+ empty$/ });
@@ -1172,7 +1172,7 @@ describe("Board", () => {
     await screen.findAllByText("DR");
     expect(screen.queryByText("Withdraw approval")).toBeNull();
     // its agent never leaves a gate unapproved — the operator approves it where it sits
-    const here = screen.getByText("✓ Approve to merge");
+    const here = await screen.findByText("✓ Approve to merge");
     expect(here).toHaveAttribute(
       "title",
       "Approve for merge: the card stays in Awaiting merge; the owner agent is pinged to merge it and move the card to Done",

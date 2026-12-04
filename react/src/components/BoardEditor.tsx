@@ -115,7 +115,7 @@ export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose:
   const [sel, setSel] = useState<Sel>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [link, setLink] = useState<Link | null>(null);
-  const [zoom, setZoom] = useState(1);
+  const [manualZoom, setManualZoom] = useState(1); // what − / + chose; shown only once autoZoom is off
   const [autoZoom, setAutoZoom] = useState(true); // the zoom follows the box until − / + is pressed; Fit turns it back on
   const [boxW, setBoxW] = useState(0); // the graph box's width, measured (0 = unknown: jsdom)
   const [error, setError] = useState<string | null>(null);
@@ -196,9 +196,7 @@ export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose:
     const z = Math.min(1, (boxW - 2) / base.w);
     return clampZoom(Math.max(Math.floor(z * 100) / 100, MIN_TEXT_ZOOM)); // floored: a rounded-up zoom would overflow the box by a pixel
   }, [boxW, base]);
-  useEffect(() => {
-    if (autoZoom) setZoom(fitted);
-  }, [autoZoom, fitted]);
+  const zoom = autoZoom ? fitted : manualZoom;
   const arrows = layout.routes.filter((r) => r.kind === "arrow");
   const bundles = Object.keys(layout.junctions).map(Number);
   const noteCount = Object.values(layout.notes).reduce((n, l) => n + l.length, 0);
@@ -214,11 +212,10 @@ export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose:
   };
   const fit = () => {
     setAutoZoom(true);
-    setZoom(fitted);
   };
   const zoomBy = (d: number) => {
     setAutoZoom(false);
-    setZoom((z) => clampZoom(z + d));
+    setManualZoom(clampZoom(zoom + d));
   };
 
   const setCol = (key: string, patch: Partial<BoardColumnDef>) =>
