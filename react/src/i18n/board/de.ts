@@ -331,8 +331,6 @@ export const de: Translation<typeof en, "de"> = {
   "held.ciTitle":
     "Gate-Karten, deren Freigabe jetzt nicht durchginge (CI läuft, rot oder ungelesen; neue Commits): nicht gezählt",
   "held.ci": "{count} warten auf CI",
-  "held.externalTitle": "Karten, die an etwas außerhalb des Boards hängen (andere Karte, CI, Dritte): nicht gezählt",
-  "held.external": "{count} extern blockiert",
   "fold.hideTitle": "Leere Spalten einklappen",
   "fold.showTitle": "Leere Spalten zeigen: {columns}",
   "fold.hide": "leere einklappen",

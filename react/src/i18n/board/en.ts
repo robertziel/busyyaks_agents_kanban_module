@@ -342,8 +342,6 @@ export const en = {
   "held.approved": "{count} approved · agent on it",
   "held.ciTitle": "gate cards whose Approve would not pass now (CI pending, red or unread; new commits): not counted",
   "held.ci": "{count} waiting for CI",
-  "held.externalTitle": "cards blocked on something outside the board (another card, CI, a third party): not counted",
-  "held.external": "{count} blocked externally",
   "fold.hideTitle": "Fold the empty columns",
   "fold.showTitle": "Show the empty columns: {columns}",
   "fold.hide": "fold empty",

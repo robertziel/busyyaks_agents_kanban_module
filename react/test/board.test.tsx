@@ -280,8 +280,9 @@ describe("Board", () => {
     );
   });
 
-  // a card blocked on the world (another card, CI, a third party) is not waiting for the operator
-  it("a blocked_external card is counted as blocked externally, not as waiting for you", async () => {
+  // a card blocked on the world (another card, CI, a third party) is not waiting for the operator, and it gets no
+  // header pill — nothing in it is the operator's to do; its face carries the badge
+  it("a blocked_external card is not waiting for you and adds no header pill; its face says blocked", async () => {
     const blocked = { reason: "waits for card #3", url: "https://ci/1", by: "lead", at: "2026-11-11T00:00:00Z" };
     const cards = [
       card({ id: 1, column: "human_check", title: "Green", waiting: true }),
@@ -292,7 +293,9 @@ describe("Board", () => {
     render(<Host api={api} />);
     await screen.findByText("Held back");
     expect(screen.getByText(/waiting for you/).textContent).toMatch(/^1 waiting for you/);
-    expect(screen.getByText(/blocked externally$/).textContent).toBe("2 blocked externally");
+    expect(screen.queryByText(/blocked externally/)).toBeNull();
+    expect(document.querySelector(".kb-head .kb-external")).toBeNull();
+    expect(screen.getAllByText("⛔ blocked: waits for card #3")).toHaveLength(2);
   });
 
   // card 612: a lead is never a card's assignee — a card with no worker is the lead's to hand out, not yours, until
@@ -541,7 +544,7 @@ describe("Board", () => {
     expect(screen.getByText("⛔ blocked: Jenkins is offline")).toBeInTheDocument();
     expect(screen.getByText("round 2/3")).toBeInTheDocument();
     expect(screen.getByText(/waiting for you/).textContent).toMatch(/^0 waiting for you/); // the world, not you
-    expect(screen.getByText(/blocked externally$/).textContent).toBe("1 blocked externally");
+    expect(screen.queryByText(/blocked externally$/)).toBeNull(); // no header pill
     const sec = await screen.findByRole("region", { name: "Blocked (external)" });
     expect(within(sec).getByText("Jenkins is offline")).toBeInTheDocument();
     expect(within(sec).getByRole("link")).toHaveAttribute("href", "https://ci.example/job/1");

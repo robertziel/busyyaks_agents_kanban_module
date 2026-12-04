@@ -521,7 +521,8 @@ export type BoardData = {
   listened_columns: ColumnKey[];
   // cards waiting for the operator: the waiting columns' cards that are approvable now (or ask a question) + the
   // needs_operator cards elsewhere (server-computed) — never an approved card its agent carries on (approved); held = the gate cards waiting for CI instead; external = the cards
-  // only blocked_external (waiting for the world), never counted as waiting for you; flagged = needs_operator elsewhere
+  // only blocked_external (waiting for the world), never counted as waiting for you and shown as no pill;
+  // flagged = needs_operator elsewhere
   waiting: number;
   held: number;
   external: number;

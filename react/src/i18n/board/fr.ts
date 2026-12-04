@@ -346,9 +346,6 @@ export const fr: Translation<typeof en, "fr"> = {
   "held.ciTitle":
     "cartes de gate dont l’Approve ne passerait pas maintenant (CI en cours, rouge ou non lue\u00a0; nouveaux commits)\u00a0: non comptées",
   "held.ci": "{count} attendent la CI",
-  "held.externalTitle":
-    "cartes bloquées par quelque chose hors du tableau (autre carte, CI, un tiers)\u00a0: non comptées",
-  "held.external": "{count} bloquées de l’extérieur",
   "fold.hideTitle": "Replier les colonnes vides",
   "fold.showTitle": "Afficher les colonnes vides\u00a0: {columns}",
   "fold.hide": "replier les vides",

@@ -732,7 +732,6 @@ export function Board({
               waiting={waiting}
               waitingTitle={waitingTitle}
               held={data.held}
-              external={data.external}
               approved={data.approved}
               workerless={data.workerless ?? 0}
               showEmpty={showEmpty}
@@ -754,12 +753,7 @@ export function Board({
               <span className={`kb-waiting${waiting === 0 ? " zero" : ""}`} title={waitingTitle}>
                 {tx("head.waiting", { count: <b>{waiting}</b> })}
               </span>
-              <HeldPills
-                held={data.held}
-                external={data.external}
-                approved={data.approved}
-                workerless={data.workerless ?? 0}
-              />
+              <HeldPills held={data.held} approved={data.approved} workerless={data.workerless ?? 0} />
             </div>
           )}
           {/* one grid (kanban.css .kb-head): the summary rows over the filter row, the tools (live · Archived ·
@@ -1902,20 +1896,10 @@ function QuickAdd({ api, slug, column, colLabel, open, setOpen, onAdded, onError
   );
 }
 
-// "N waiting for CI" (gate cards whose Approve would not pass now), "N blocked externally" and "N approved · agent on
-// it" (gate cards the operator approved that their agent carries on), "N waiting for a worker" (the lead hands
-// them out): none waits for you
-function HeldPills({
-  held,
-  external,
-  approved,
-  workerless,
-}: {
-  held: number;
-  external: number;
-  approved: number;
-  workerless: number;
-}) {
+// "N waiting for CI" (gate cards whose Approve would not pass now), "N approved · agent on it" (gate cards the operator
+// approved that their agent carries on), "N waiting for a worker" (the lead hands them out): none waits for you.
+// Blocked-external cards get no pill (nothing in them is the operator's to do); each carries its badge on its face
+function HeldPills({ held, approved, workerless }: { held: number; approved: number; workerless: number }) {
   return (
     <>
       {workerless > 0 && (
@@ -1933,11 +1917,6 @@ function HeldPills({
           {tx("held.ci", { count: <b>{held}</b> })}
         </span>
       )}
-      {external > 0 && (
-        <span className="kb-held kb-external" title={t("held.externalTitle")}>
-          {tx("held.external", { count: <b>{external}</b> })}
-        </span>
-      )}
     </>
   );
 }
@@ -1950,7 +1929,6 @@ function FoldedSummary({
   waiting,
   waitingTitle,
   held,
-  external,
   approved,
   workerless,
   showEmpty,
@@ -1961,7 +1939,6 @@ function FoldedSummary({
   waiting: number;
   waitingTitle: string;
   held: number;
-  external: number;
   approved: number;
   workerless: number;
   showEmpty: boolean;
@@ -1973,7 +1950,7 @@ function FoldedSummary({
       <span className={`kb-waiting${waiting === 0 ? " zero" : ""}`} title={waitingTitle}>
         {tx("head.waiting", { count: <b>{waiting}</b> })}
       </span>
-      <HeldPills held={held} external={external} approved={approved} workerless={workerless} />
+      <HeldPills held={held} approved={approved} workerless={workerless} />
       {showEmpty
         ? cols.map((c) => (
             <span key={c.key} className={`kb-pill kb-c-${c.key}${c.count === 0 ? " zero" : ""}`} title={c.label}>
