@@ -52,7 +52,12 @@ module AgentsKanban
     # 19 = a data step, no DDL (parked_exits!): every stored board's transitions out of a column only the
     # operator leaves (ColumnTypes operator_exit: parked) become the operator's — `by: agent|any` there was a way for an
     # agent to prioritise Backlog work; Board refuses such a workflow from v19 on, on save and on load
-    VERSION = 20
+    # 21 = sub-boards: cards.split_from (the column a card was split from, null = not split — its sub-board is
+    # found by slug) + boards.branch (the git branch a sub-board's PRs target, null on every other board); no data step
+    VERSION = 21
+    # The length of every project_slug column (a varchar(255) on PostgreSQL): a sub-board's slug "<parent>~<card id>"
+    # must fit it.
+    SLUG_MAX = 255
     TABLES = %i[cards card_activity board_labels checklists checklist_items card_pings card_attachments session_dialogs
                 agent_sessions ci_watches boards board_columns board_transitions].freeze
 
@@ -114,6 +119,10 @@ module AgentsKanban
       add_missing(db, t[:board_transitions], [[:comment, Integer]]) if to >= 18
       parked_exits!(db, prefix: prefix, now: now) if to >= 19
       add_missing(db, t[:card_activity], [[:metrics, String, { text: true }]]) if to >= 20 # card 744: a comment's run
+      if to >= 21
+        add_missing(db, t[:cards], [[:split_from, String]])
+        add_missing(db, t[:boards], [[:branch, String]])
+      end
       t
     end
 
@@ -480,7 +489,7 @@ module AgentsKanban
     def create_cards(db, t, to = VERSION)
       db.create_table?(t[:cards]) do
         primary_key :id
-        String :project_slug, null: false
+        String :project_slug, size: SLUG_MAX, null: false
         String :column, null: false
         Integer :position, null: false
         String :title, null: false
@@ -526,7 +535,7 @@ module AgentsKanban
     def create_labels(db, t)
       db.create_table?(t[:board_labels]) do
         primary_key :id
-        String :project_slug, null: false
+        String :project_slug, size: SLUG_MAX, null: false
         String :name, null: false
         String :color, null: false
         Integer :created_at, null: false
@@ -602,7 +611,7 @@ module AgentsKanban
         primary_key :id
         String :session, null: false
         String :socket, null: false
-        String :project_slug, null: false
+        String :project_slug, size: SLUG_MAX, null: false
         String :type_key, null: false
         String :launcher_key, null: false
         String :agent_name, null: false
@@ -639,7 +648,7 @@ module AgentsKanban
     def create_workflows(db, name)
       db.create_table?(name) do
         primary_key :id
-        String :project_slug, null: false, unique: true
+        String :project_slug, size: SLUG_MAX, null: false, unique: true
         String :body, text: true, null: false
         String :updated_by, null: false
         Integer :updated_at, null: false
@@ -652,14 +661,14 @@ module AgentsKanban
     def create_boards(db, t)
       db.create_table?(t[:boards]) do
         primary_key :id
-        String :project_slug, null: false, unique: true
+        String :project_slug, size: SLUG_MAX, null: false, unique: true
         String :updated_by, null: false
         Integer :updated_at, null: false
         Integer :created_at, null: false
       end
       db.create_table?(t[:board_columns]) do
         primary_key :id
-        String :project_slug, null: false
+        String :project_slug, size: SLUG_MAX, null: false
         String :key, null: false
         String :label, null: false
         String :type, null: false
@@ -670,7 +679,7 @@ module AgentsKanban
       end
       db.create_table?(t[:board_transitions]) do
         primary_key :id
-        String :project_slug, null: false
+        String :project_slug, size: SLUG_MAX, null: false
         Integer :position, null: false
         String :name, null: false
         String :from_keys, text: true, null: false

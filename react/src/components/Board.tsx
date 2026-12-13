@@ -41,7 +41,7 @@ import {
   type Order,
 } from "../lib/board";
 import { edgeBands, edgeScroller, glideTo, nearestStart, stepRoom, stepStart, type EdgeBands } from "../lib/autoscroll";
-import { approvedQueueText, cardFaceClass, carriedOnText, dictatedCard, splitCard } from "../lib/card";
+import { approvedQueueText, cardFaceClass, carriedOnText, colClass, dictatedCard, splitCard } from "../lib/card";
 import type { DictationApi } from "../lib/dictation";
 import { useNowMs } from "../lib/now";
 import { comboLabel, isMac, type KeyCombo } from "../lib/shortcut";
@@ -83,10 +83,11 @@ import type {
   CardFull,
   ColumnKey,
   SessionLinks,
+  SubBoardRollup,
   PresentAgent,
   SubagentLive,
 } from "../types";
-import { Avatar, ErrorState, Loading } from "./Bits";
+import { Avatar, ErrorState, Loading, SubChip } from "./Bits";
 import { HereNow } from "./Faces";
 import { BoardEditor } from "./BoardEditor";
 import { WorkflowMini } from "./WorkflowMini";
@@ -112,6 +113,7 @@ export type BoardProps = {
   navigate?: (path: string) => void; // client-side navigation for same-origin links in rendered markdown
   projectHref?: string; // where the card dialog's project link goes
   cardHref?: (slug: string, id: number) => string;
+  subBoardHref?: (slug: string) => string; // the URL of a sub-board: the rollup chip and the breadcrumb link (absent = none)
   dictation?: DictationApi; // speech to text for the card dialog's comment box (absent = no mic)
   cardTerminals?: (card: CardFull) => ReactNode; // the card dialog's Terminals section (absent = none)
   prPreview?: PrPreview; // the Links rail's Preview of a PR (absent = no button)
@@ -172,6 +174,7 @@ export function Board({
   navigate,
   projectHref,
   cardHref,
+  subBoardHref,
   dictation,
   cardTerminals,
   prPreview,
@@ -491,12 +494,13 @@ export function Board({
             board,
             navigate: navigate ?? null,
             cardHref: cardHref ?? null,
+            subBoardHref: subBoardHref ?? null,
             dictation: dictation ?? null,
             cardTerminals: cardTerminals ?? null,
             prPreview: prPreview ?? null,
           }
         : null,
-    [api, me, config, board, navigate, cardHref, dictation, cardTerminals, prPreview],
+    [api, me, config, board, navigate, cardHref, subBoardHref, dictation, cardTerminals, prPreview],
   );
   const columns = board?.columns ?? [];
   const colLabel = (k: ColumnKey) => (board ? labelOf(board, k) : k);
@@ -567,6 +571,7 @@ export function Board({
       if (!col) return;
       handled();
       if (collapsed.includes(col)) toggleCollapse(col);
+      if (col === board?.rules.split_column) return; // a card enters the split column only by a split
       return setAddCol(col);
     }
     if (k.startsWith("Arrow") && !e.altKey) {
@@ -728,6 +733,7 @@ export function Board({
           {summary === "folded" ? (
             <FoldedSummary
               cols={cols.map((c) => ({ key: c.column, label: c.label, count: c.cards.length }))}
+              rules={board.rules}
               total={total}
               waiting={waiting}
               waitingTitle={waitingTitle}
@@ -742,7 +748,7 @@ export function Board({
               {cols.map((c) => (
                 <span
                   key={c.column}
-                  className={`kb-pill kb-c-${c.column}${c.cards.length === 0 ? " zero" : ""}`}
+                  className={`kb-pill ${colClass(c.column, board.rules)}${c.cards.length === 0 ? " zero" : ""}`}
                   title={c.label}
                 >
                   <i />
@@ -933,6 +939,25 @@ export function Board({
           </div>
         )}
 
+        {data.epic && (
+          <nav className="kb-subboard-head" aria-label={t("subs.crumbs")}>
+            <ol className="kb-crumbs">
+              {(data.parents ?? []).map((p) => (
+                <li key={p.slug}>
+                  {subBoardHref && p.epic_id !== null ? (
+                    <a href={subBoardHref(p.slug)}>{p.title ?? p.slug}</a>
+                  ) : (
+                    <span>{p.title ?? p.slug}</span>
+                  )}
+                </li>
+              ))}
+            </ol>
+            <h2>{t("subs.boardOf", { id: data.epic.id, title: data.epic.title })}</h2>
+            <span className="mono muted" title={t("subs.branchTitle")}>
+              {data.epic.branch}
+            </span>
+          </nav>
+        )}
         {showOnHold && (
           <div className="flash warn kb-hold-view" role="status">
             <i className="dot warn" />
@@ -1000,7 +1025,7 @@ export function Board({
                 return (
                   <section
                     key={col.column}
-                    className={`kb-col collapsed kb-c-${col.column}${over && over.col === col.column ? " over" : ""}${foldAnim[col.column] === "fold" ? " kb-fold" : ""}`}
+                    className={`kb-col collapsed ${colClass(col.column, board.rules)}${over && over.col === col.column ? " over" : ""}${foldAnim[col.column] === "fold" ? " kb-fold" : ""}`}
                     data-col={col.column}
                     aria-label={t("list.collapsed", { column: col.label })}
                     onDragOver={onDragOverCollapsed(col.column)}
@@ -1042,7 +1067,7 @@ export function Board({
               return (
                 <section
                   key={col.column}
-                  className={`kb-col kb-c-${col.column}${foldAnim[col.column] === "unfold" ? " kb-unfold" : ""}`}
+                  className={`kb-col ${colClass(col.column, board.rules)}${foldAnim[col.column] === "unfold" ? " kb-unfold" : ""}`}
                   data-col={col.column}
                   aria-labelledby={`kb-h-${col.column}`}
                 >
@@ -1072,10 +1097,14 @@ export function Board({
                           [soon, t("menu.soon")],
                           [col.cards.filter((c) => !c.assignee).length, t("menu.unassigned")],
                         ]}
-                        onAdd={() => {
-                          setMenuCol(null);
-                          setAddCol(col.column);
-                        }}
+                        onAdd={
+                          col.column === board.rules.split_column
+                            ? null // a card enters the split column only by a split
+                            : () => {
+                                setMenuCol(null);
+                                setAddCol(col.column);
+                              }
+                        }
                         onCollapse={
                           foldMode
                             ? () => {
@@ -1119,6 +1148,7 @@ export function Board({
                               links={data.session_links}
                               agents={data.agents}
                               present={presence.error ? undefined : presence.value?.cards[String(c.id)]}
+                              subHref={c.sub_board && subBoardHref ? subBoardHref(c.sub_board.slug) : null}
                               key={c.id}
                               card={c}
                               colorOf={colorOf}
@@ -1183,7 +1213,7 @@ export function Board({
                       </li>
                     ))}
                   </ol>
-                  {!showOnHold && (
+                  {!showOnHold && col.column !== board.rules.split_column && (
                     <QuickAdd
                       api={api}
                       slug={slug}
@@ -1258,6 +1288,7 @@ type CardItemProps = {
   links: Record<string, SessionLinks> | undefined;
   agents: Record<string, string> | undefined; // agent name → agent type key (the faces' colours)
   present: PresentAgent[] | undefined; // the agents at work on this card now; undefined = none read
+  subHref: string | null; // where the rollup chip of a split card goes (the host's subBoardHref); null = a plain chip
   colorOf: Map<string, string>;
   names: boolean;
   nowMs: number;
@@ -1273,6 +1304,22 @@ type CardItemProps = {
 
 const NOBODY: PresentAgent[] = [];
 
+// One segment per column that holds sub-cards, as wide as its count, in the column's own colour
+function SubBar({ sub }: { sub: SubBoardRollup }) {
+  return (
+    <div className="kb-subbar" aria-hidden="true">
+      {sub.columns.map((p) => (
+        <span
+          key={p.key}
+          className={`kb-subseg kb-c-${p.key}`}
+          style={{ flexGrow: p.count }}
+          title={t("subs.seg", { column: p.label, count: p.count })}
+        />
+      ))}
+    </div>
+  );
+}
+
 function CardItem({
   card: c,
   reviewCols,
@@ -1285,6 +1332,7 @@ function CardItem({
   links,
   agents,
   present,
+  subHref,
   colorOf,
   names,
   nowMs,
@@ -1518,6 +1566,7 @@ function CardItem({
               {c.checklist_done}/{c.checklist_total}
             </span>
           )}
+          {c.sub_board && <SubChip sub={c.sub_board} href={subHref} />}
           {c.priority && <span className={`kb-prio p-${c.priority}`}>{c.priority}</span>}
           <span className="mono kb-id" title={t("card.updated", { at: isoAt(c.updated) })}>
             #{c.id}
@@ -1540,6 +1589,7 @@ function CardItem({
             )}
           </span>
         </div>
+        {c.sub_board && <SubBar sub={c.sub_board} />}
         {/* one tag per subagent its owner session runs, under the owner's tag */}
         <SubagentTags agents={subagents} types={agents} />
       </li>
@@ -1642,7 +1692,7 @@ function ListMenu({
   onClose,
 }: {
   stats: [number, string][];
-  onAdd: () => void;
+  onAdd: (() => void) | null; // null = the column takes no new card (the split column)
   onCollapse: (() => void) | null; // null = off: no column mode is chosen (a stored value that is no mode)
   onClose: () => void;
 }) {
@@ -1665,9 +1715,11 @@ function ListMenu({
           </div>
         ))}
       </dl>
-      <button type="button" role="menuitem" onClick={onAdd}>
-        {tx("menu.add", { key: <kbd>n</kbd> })}
-      </button>
+      {onAdd && (
+        <button type="button" role="menuitem" onClick={onAdd}>
+          {tx("menu.add", { key: <kbd>n</kbd> })}
+        </button>
+      )}
       <button
         type="button"
         role="menuitem"
@@ -1925,6 +1977,7 @@ function HeldPills({ held, approved, workerless }: { held: number; approved: num
 // pill naming its members), the empty ones behind "+N empty" (a toggle: unfolded, they show in board order), the total
 function FoldedSummary({
   cols,
+  rules,
   total,
   waiting,
   waitingTitle,
@@ -1935,6 +1988,7 @@ function FoldedSummary({
   onShowEmpty,
 }: {
   cols: SumColumn[];
+  rules: { split_column: string | null };
   total: number;
   waiting: number;
   waitingTitle: string;
@@ -1953,14 +2007,18 @@ function FoldedSummary({
       <HeldPills held={held} approved={approved} workerless={workerless} />
       {showEmpty
         ? cols.map((c) => (
-            <span key={c.key} className={`kb-pill kb-c-${c.key}${c.count === 0 ? " zero" : ""}`} title={c.label}>
+            <span
+              key={c.key}
+              className={`kb-pill ${colClass(c.key, rules)}${c.count === 0 ? " zero" : ""}`}
+              title={c.label}
+            >
               <i />
               {c.label} <b>{c.count}</b>
             </span>
           ))
         : items.map((it) =>
             it.kind === "column" ? (
-              <span key={it.key} className={`kb-pill kb-c-${it.key}`} title={it.label}>
+              <span key={it.key} className={`kb-pill ${colClass(it.key, rules)}`} title={it.label}>
                 <i />
                 {it.label} <b>{it.count}</b>
               </span>

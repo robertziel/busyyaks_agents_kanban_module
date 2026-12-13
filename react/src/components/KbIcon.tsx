@@ -30,6 +30,8 @@ const PATHS = {
   colsClick: "M2 3v10M14 3v10M4.3 3h3.2v10H4.3zM8.5 3h3.2v10H8.5z",
   colsAccordion: "M2 3v10M4.2 3v10M6.6 3h5v10h-5zM14 3v10",
   // the return key's arrow: which key sends (the send-key choice beside a Send button)
+  // a fork: SPLIT into a sub-board
+  split: "M8 13.5V8M8 8 3.5 3.5M8 8l4.5-4.5M3.5 3.5h.01M12.5 3.5h.01M8 13.5h.01",
   enter: "M12.5 3v4.5a2 2 0 0 1-2 2h-7M6 6.5 3 9.5l3 3",
 } as const;
 

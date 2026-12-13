@@ -33,7 +33,7 @@ module AgentsKanban
     # first argument names the card}. A create / label create by slug never reaches one: the projects port knows no
     # session slug (404).
     SESSION_READ_ONLY = {
-      update: :card, move: :card, assign: :card, archive: :card, owner: :card, approve: :card,
+      update: :card, move: :card, assign: :card, archive: :card, split: :card, owner: :card, approve: :card,
       dialog_answer: :card, comment: :card, pr_unassign: :card, checklist_create: :card, attach: :card,
       comment_update: :comment, comment_delete: :comment,
       checklist_update: :checklist, checklist_delete: :checklist, item_create: :checklist,
@@ -270,6 +270,17 @@ module AgentsKanban
       c = card!(id) or return not_found("no card #{id}")
       refusing do
         [200, card_body(@store.archive(c[:id], archived: flag!(b, "archived"), by: by))]
+      end
+    end
+
+    # {branch} → the card split into a sub-board of its own (Store#split!): {project (the sub-board's slug), state:
+    # created | reopened | split, branch, card}. The operator splits a card in any column that is not terminal.
+    def split(id, b, by:)
+      c = card!(id) or return not_found("no card #{id}")
+      refusing do
+        only!(b, ["branch"])
+        out = @store.split!(c[:id], by: by, branch: b["branch"])
+        [200, { project: out[:slug], state: out[:state], branch: out[:branch], card: card_body(@store.card(c[:id]))[:card] }]
       end
     end
 
@@ -637,14 +648,15 @@ module AgentsKanban
 
       cols = @store.board(p[:slug], board: b, on_hold: on_hold)
       cols = cols.slice(col) if col
-      out = { project: p[:slug], labels: labels_json(p[:slug]),
+      out = { project: p[:slug], **@store.sub_board_info(p[:slug]), labels: labels_json(p[:slug]),
               columns: cols.map { |k, cs| column_json(b, k, cs) },
               # which view this is, and how many cards the ON HOLD view holds (the toggle's count)
               view: on_hold ? "on_hold" : "board", on_hold_count: @store.on_hold_count(p[:slug]),
               config: @config.to_h, board: @store.board_json(p[:slug], board: b),
               agents: @store.agent_types(p[:slug]), }
       out[:archived] = @store.archived(p[:slug]).map { |c| @store.card_json(c) } if archived
-      out[:backlog_md] = BacklogMd.json(@backlog&.call(p, b), column: col)
+      # a sub-board has no repo of its own: no Backlog.md to read
+      out[:backlog_md] = BacklogMd.json(@store.sub_slug?(p[:slug]) ? nil : @backlog&.call(p, b), column: col)
       out
     end
 
@@ -678,7 +690,16 @@ module AgentsKanban
     rescue Delivery::Unavailable, Delivery::Refused => e
       [nil, e.message]
     end
-    def project!(slug) = @projects.call(slug.to_s)
+    # A sub-board is its root project's (repo, links) under its own slug; nil unless it exists with a live epic.
+    def project!(slug)
+      s = slug.to_s
+      return @projects.call(s) unless @store.sub_slug?(s)
+
+      @store.board_exists!(s)
+      @projects.call(@store.root_slug(s))&.merge(slug: s)
+    rescue Invalid
+      nil
+    end
     def not_found(msg) = [404, { error: msg }]
 
     def card!(id)

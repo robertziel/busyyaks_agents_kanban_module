@@ -10,6 +10,7 @@ import type {
   BoardShapeData,
   CardData,
   LaunchesData,
+  SplitResult,
   LaunchResult,
   MoveResult,
   SessionsLive,
@@ -51,6 +52,9 @@ export interface KanbanApi {
   // optional: the operator puts a card ON HOLD / releases it (absent = the host offers no hold: no toggle,
   // no button)
   hold?: (id: number, onHold: boolean) => Promise<CardData>;
+  // optional: the operator splits a card into a sub-board of its own (branch = what its sub-PRs target); absent =
+  // the host offers no sub-boards: no button
+  split?: (id: number, branch: string) => Promise<SplitResult>;
   setOwner(id: number, session: string): Promise<CardData>; // "" clears
   // force: the operator's Force — approve without the green-CI gate (the gate column's requires_green_ci); only with approved true
   approve(id: number, approved: boolean, force?: boolean): Promise<CardData>;

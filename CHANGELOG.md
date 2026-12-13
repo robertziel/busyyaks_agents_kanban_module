@@ -6,6 +6,16 @@ All notable changes to busyyaks_agents_kanban_module are recorded here. The form
 
 ## [Unreleased]
 
+### Added
+
+- Sub-boards (Schema v21): a card is split into a board of its own (`proj~<card id>`), run there with the whole
+  workflow, and returns to the column it came from when every live sub-card is done or cancelled. New host key
+  `sub_boards`, column type `split`, MCP tool `kanban_split`, `Api#split`, `cards.split_from` / `boards.branch`; sessions
+  of the root project act on its sub-boards; only the project's lead starts workers for them (`kanban_spawn`). React: the "Subtickets n/m" chip
+  and bar, the sub-board header (breadcrumb, parent card, branch), "Split into sub-board", the optional `subBoardHref` port.
+  The split form spans the phone's actions grid and names its branch rule; the split column has a dot and no "+ Add a card";
+  a sub-card's dialog names its parent card; the chip is visibly a link.
+
 ### Changed
 
 - A host may send `null` for a session's `ssh_attach` or `terminal_url` (it has none set): the card leaves that

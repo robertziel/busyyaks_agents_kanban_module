@@ -109,11 +109,11 @@ class BoardTest < Minitest::Test
   # ── the types ─────────────────────────────────────────────────────────────────────────────────
 
   def test_the_type_set_and_its_flags
-    assert_equal %w[parked queued working review gate done cancelled], T.keys
+    assert_equal %w[parked queued working review gate done cancelled split], T.keys
     assert_equal %w[gate], T::ALL.select(&:waiting).map(&:key)
     assert_equal %w[queued working review gate], T::ALL.select(&:listened).map(&:key)
     assert_equal %w[gate done cancelled], T::ALL.select(&:operator_only).map(&:key)
-    assert_equal %w[done cancelled], T::ALL.select(&:agent_no_create).map(&:key)
+    assert_equal %w[done cancelled split], T::ALL.select(&:agent_no_create).map(&:key)
     assert_equal %w[done], T::ALL.select(&:finishes).map(&:key)
     assert_equal %w[done cancelled], T::ALL.select(&:terminal).map(&:key)
     assert_equal %w[queued done cancelled], T::ALL.select(&:singleton).map(&:key)
@@ -244,7 +244,7 @@ host: config)
   def test_host_config_has_no_board_keys_and_takes_name_types
     assert_equal %w[priorities label_colors system_author attachment_url_prefix launchers agent_types concurrency
                     owner_sessions table_prefix theme idle_watch progress_watch worker_watch handoff dependencies
-                    session_dialogs flags review_loop session_boards face_roles avatar_url],
+                    session_dialogs flags review_loop session_boards sub_boards face_roles avatar_url],
                  AgentsKanban::HostConfig::KEYS
     e = assert_raises(AgentsKanban::ConfigError) { AgentsKanban::HostConfig.new(host_raw.merge("columns" => [])) }
     assert_match(/unknown keys columns \(columns, gates and workflow live in the database now/, e.message)

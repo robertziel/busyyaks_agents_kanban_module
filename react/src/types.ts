@@ -49,7 +49,7 @@ export type HostConfig = {
 };
 
 // AgentsKanban::ColumnTypes — what a column DOES; a board names one per column and every rule derives from it.
-export type ColumnTypeKey = "parked" | "queued" | "working" | "review" | "gate" | "done" | "cancelled";
+export type ColumnTypeKey = "parked" | "queued" | "working" | "review" | "gate" | "done" | "cancelled" | "split";
 export type ColumnType = {
   key: ColumnTypeKey;
   label: string;
@@ -97,6 +97,8 @@ export type BoardRules = {
   agent_no_create: ColumnKey[];
   // the terminal columns (done, cancelled): the work is over, the owner watchdog leaves the card alone
   terminal: ColumnKey[];
+  // the column a split card waits in while its sub-board runs; null = this board has none (no split)
+  split_column: ColumnKey | null;
   gates: {
     // the GATE columns (agents enter only with kanban_handoff) + the host's requirements; null = no gate on this board
     handoff: {
@@ -335,6 +337,10 @@ export type Card = {
   archived: string | null;
   // the operator's ON HOLD: out of the flow and out of every agent's sight, still in its column
   on_hold?: { at: string; by: string } | null;
+  // sub-boards (host config sub_boards): the column a split card came from while it waits in the split column,
+  // and its sub-board's rollup (null / absent = the card has none)
+  split_from?: ColumnKey | null;
+  sub_board?: SubBoardRollup | null;
   description?: string;
   description_html?: string;
   checklists?: Checklist[];
@@ -515,6 +521,8 @@ export type BoardData = {
   // cards the On hold view holds (absent on a host without hold)
   view?: "board" | "on_hold";
   on_hold_count?: number;
+  epic?: SubBoardEpic; // only on a sub-board (the slug names its parent card)
+  parents?: SubBoardParent[];
   backlog_md: { read_only: string; errors: string[]; tasks: BacklogTask[] } | null;
   columns_order: ColumnKey[];
   waiting_columns: ColumnKey[];
@@ -543,6 +551,22 @@ export type BoardData = {
   session_links?: Record<string, SessionLinks>;
   sessions_error?: string | null;
 };
+// Card.sub_board: the sub-board of a split card — its slug, the git branch its sub-PRs target, and its live cards' counts
+// (done / cancelled = the finished ones; columns = the columns that hold cards, in board order)
+export type SubBoardRollup = {
+  slug: string;
+  branch: string;
+  total: number;
+  done: number;
+  cancelled: number;
+  held: number; // sub-cards on hold: in `total` (the epic waits for them), never in `done`
+  columns: { key: ColumnKey; label: string; count: number }[];
+};
+// BoardData.epic / parents: on a sub-board's own board — the card it was split from, and its ancestors (root first)
+export type SubBoardEpic = { id: number; slug: string; title: string; column: ColumnKey; branch: string };
+export type SubBoardParent = { slug: string; epic_id: number | null; title: string | null };
+// Api#split 200
+export type SplitResult = { project: string; state: "created" | "reopened" | "split"; branch: string; card: Card };
 export type MoveResult = { card: Card; counts: Record<ColumnKey, number>; delivered: string | null };
 
 // AgentsKanban::Workflow (SPEC.md § 2): a board's named transitions, as declared. `from` = a column key, a list of keys

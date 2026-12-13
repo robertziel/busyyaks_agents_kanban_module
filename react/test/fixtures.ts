@@ -125,6 +125,21 @@ export const TYPES: ColumnType[] = [
     singleton: true,
     quiet: true,
   },
+  {
+    key: "split",
+    label: "Split",
+    summary: "waits for its sub-board",
+    hide_after_hours: 72,
+    waiting: false,
+    listened: false,
+    operator_exit: false,
+    operator_only: false,
+    agent_no_create: true,
+    finishes: false,
+    terminal: false,
+    singleton: false,
+    quiet: false,
+  },
 ];
 
 export function rulesOf(shape: BoardShape, host: HostConfig): BoardRules {
@@ -144,6 +159,7 @@ export function rulesOf(shape: BoardShape, host: HostConfig): BoardRules {
     operator_exit: flag("operator_exit"),
     agent_no_create: flag("agent_no_create"),
     terminal: flag("terminal"),
+    split_column: one("split"),
     gates: {
       handoff: gates.length && host.handoff ? { columns: gates, ...host.handoff } : null,
       approvals: approvalsOf(shape, gates),

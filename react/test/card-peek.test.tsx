@@ -131,6 +131,7 @@ describe("CardPeek", () => {
     expect(tip.textContent).toContain("worker-a");
     expect(tip.querySelector(".kb-cl")?.textContent).toBe("checklist items done1/3");
     expect(tip.querySelector(".kb-pill")?.textContent).toBe("In progress");
+    expect(tip.querySelector(".kb-pill")?.classList.contains("kb-t-split")).toBe(false);
     expect(tip).toHaveAttribute("data-side", "below");
     expect(tip.style.getPropertyValue("--kb-peek-arrow")).toMatch(/^\d+px$/);
     expect(tip.querySelector(".kb-peek-arrow")).not.toBeNull();
@@ -196,6 +197,14 @@ describe("CardPeek", () => {
     expect(tip.textContent).toContain("comments4");
     expect(tip.textContent).toContain("attachments2");
     expect(tip.querySelector(".kb-due")).toHaveClass("d-overdue");
+  });
+
+  it("a card waiting in the split column has the split hue's dot", async () => {
+    const load = vi.fn((id: number) => Promise.resolve(data(id, { split_from: "doing" })));
+    page(load);
+    fireEvent.mouseOver(screen.getByText("card #7"));
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(screen.getByRole("tooltip").querySelector(".kb-pill")?.classList.contains("kb-t-split")).toBe(true);
   });
 
   it("a card nobody holds, with no question, labels or description, says so and shows no empty parts", async () => {

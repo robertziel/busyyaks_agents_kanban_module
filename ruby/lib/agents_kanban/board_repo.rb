@@ -141,6 +141,34 @@ module AgentsKanban
       q.order(:project_slug).all
     end
 
+    # ── sub-boards (HostConfig#sub_boards): a board row whose slug is its parent's slug + separator + epic id ──
+
+    # The sub-board's row ({project_slug, branch, …}), or nil.
+    def sub_row(slug) = boards_t.where(project_slug: slug.to_s).first
+
+    # {slug => branch} of the sub-boards among `slugs` that exist.
+    def sub_branches(slugs)
+      slugs.empty? ? {} : boards_t.where(project_slug: slugs.map(&:to_s)).select_hash(:project_slug, :branch)
+    end
+
+    # Create the sub-board from `board` (the host's sub_boards.board) with the epic's git `branch`, or reopen an existing one
+    # (its cards stay, the branch is set again). → "created" | "reopened"
+    def open_sub_board(slug, board, branch:, by:)
+      row = sub_row(slug)
+      if row.nil?
+        begin
+          # its own savepoint: on PostgreSQL a failed INSERT aborts the enclosing transaction unless rolled back to one
+          @db.transaction(savepoint: true) { write(slug, board, by: by, create: true) }
+          boards_t.where(project_slug: slug.to_s).update(branch: branch)
+          return "created"
+        rescue Sequel::UniqueConstraintViolation
+          row = sub_row(slug) || raise # a racing first split won: reopen its row
+        end
+      end
+      boards_t.where(id: row[:id]).update(branch: branch, updated_by: by, updated_at: @clock.call)
+      "reopened"
+    end
+
     # The projects that have their own rows (not the template).
     def slugs = boards_t.exclude(project_slug: Board::TEMPLATE).order(:project_slug).select_map(:project_slug)
 
