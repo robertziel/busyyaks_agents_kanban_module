@@ -424,6 +424,19 @@ class ApiTest < Minitest::Test
     assert_raises(ArgumentError) { portless.launch("g/r", {}, by: "op") }
   end
 
+  # the board's ci_required travels with the shape (a save takes it, the read returns it, a bad one is a 422)
+  def test_board_shape_carries_ci_required
+    ci = { "acme/widget" => ["ci", "CI / Tests (linux, arm64)"] }
+    shape = KanbanTest.board_hash("coding")
+    s, j = @api.board_shape_save("g/r", shape.merge("ci_required" => ci), by: "owner@example.com")
+    assert_equal [200, ci], [s, j[:ci_required]]
+    assert_equal ci, @api.board_shape("g/r")[1][:ci_required]
+    s, j = @api.board_shape_save("g/r", shape.merge("ci_required" => { "nope" => ["ci"] }), by: "owner@example.com")
+    assert_equal 422, s
+    assert_match(/"nope" is not owner\/name or host\/owner\/name/, j[:error])
+    assert_equal({}, @api.board_shape_save("g/r", shape, by: "owner@example.com")[1][:ci_required])
+  end
+
   # The operator edits a project's BOARD SHAPE: read (the template's copy until saved), save (validated as a whole,
   # stored), reset (the template again); a move off the saved graph is refused 422 with the transitions there are; a
   # move by transition name works; a column with cards cannot be dropped.

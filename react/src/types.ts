@@ -80,7 +80,13 @@ export type BoardColumnDef = {
   // green; the server sends it on every gate column (false = CI never asked there) and on no other
   requires_green_ci?: boolean;
 };
-export type BoardShape = { columns: BoardColumnDef[]; transitions: WorkflowTransition[] };
+// ci_required: {repo => [check names]} — the checks that gate each repo's PR (owner/name, or host/owner/name on
+// another git host); absent = none. The server sends it on every board (no gated board without one can be saved).
+export type BoardShape = {
+  columns: BoardColumnDef[];
+  transitions: WorkflowTransition[];
+  ci_required?: Record<string, string[]>;
+};
 // one approval step: the operator's move from → to approves; `then` = where its agent takes the card next (null = no single way)
 // `name` = the gate's named exit (Board#derive_approvals reads it off the transition; a transition always has a name)
 export type ApprovalStep = { from: ColumnKey; to: ColumnKey; name: string } & (
@@ -394,7 +400,7 @@ export type CardLink = {
   state?: "open" | "draft" | "merged" | "closed" | "checking" | "unknown";
   title?: string | null;
   // who hosts the PR: the row gets that provider's logo, a button that opens the PR there
-  provider?: "github" | "gitlab";
+  provider?: "github" | "gitea" | "gitlab";
   preview?: boolean; // a PR the host can show in the page (its prPreview renderer): a plain click on the row opens it
   by?: string | null; // who assigned the PR to the card (an agent or a person): the row shows their face
   struck?: boolean; // history: no longer the card's (a PR taken off it) — its label struck through, on one line

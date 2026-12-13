@@ -54,7 +54,10 @@ module AgentsKanban
     # agent to prioritise Backlog work; Board refuses such a workflow from v19 on, on save and on load
     # 21 = sub-boards: cards.split_from (the column a card was split from, null = not split — its sub-board is
     # found by slug) + boards.branch (the git branch a sub-board's PRs target, null on every other board); no data step
-    VERSION = 21
+    # 22 = not used by this version: the number stays reserved, `to: 22` changes nothing
+    # 23 = + boards.ci_required (text JSON {repo => [checks]}, null = none): the checks that gate each repo's PR,
+    # stored with the board (Board#ci_required); no data step: every board starts with none
+    VERSION = 23
     # The length of every project_slug column (a varchar(255) on PostgreSQL): a sub-board's slug "<parent>~<card id>"
     # must fit it.
     SLUG_MAX = 255
@@ -123,6 +126,7 @@ module AgentsKanban
         add_missing(db, t[:cards], [[:split_from, String]])
         add_missing(db, t[:boards], [[:branch, String]])
       end
+      add_missing(db, t[:boards], [[:ci_required, String, { text: true }]]) if to >= 23
       t
     end
 

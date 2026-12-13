@@ -266,7 +266,9 @@ module AgentsKanban
                        "card. Stored in the card's metadata prs (a list).",
           inputSchema: { type: "object",
                          properties: { id: INT, author: AUTHOR,
-                                       pr_url: { type: "string", description: "https://github.com/<owner>/<repo>/pull/<n>" },
+                                       pr_url: { type: "string",
+                                                 description: "https://github.com/<owner>/<repo>/pull/<n> (GitHub) or " \
+                                                              "https://<host>/<owner>/<repo>/pulls/<n> (Gitea)", },
                                        role: { type: "string", description: "which PR this is (e.g. local, public)" }, },
                          required: %w[id pr_url role author], }, },
         { name: "kanban_pr_unassign",

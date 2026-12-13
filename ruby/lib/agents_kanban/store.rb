@@ -150,6 +150,7 @@ module AgentsKanban
       not_session_shape!(slug)
       green_ci_port!(hash)
       split_from_kept!(slug, hash)
+      green_ci_required!(hash)
       @repo.save(slug, hash, by: who!(by), cards_in: method(:cards_in_columns))
       board_json(slug)
     end
@@ -176,6 +177,20 @@ module AgentsKanban
 
       raise Invalid, "column #{lost.first[:split_from]} cannot be removed or renamed: card ##{lost.first[:id]} is split " \
                      "from it and returns there when its sub-board is finished"
+    end
+
+    # A board whose gate waits for green CI (requires_green_ci) names the checks that gate each repo's PR:
+    # refused on SAVE when it names none. Never on load: a stored board without it still loads (an upgrade must not break
+    # every gated board) and its gate answers through the ci port ("no required CI contexts …").
+    def green_ci_required!(hash)
+      return unless hash.is_a?(Hash) && hash["columns"].is_a?(Array)
+
+      gated = hash["columns"].select { |c| c.is_a?(Hash) && c["requires_green_ci"] == true }.map { |c| c["key"] }
+      ci = hash["ci_required"]
+      return if gated.empty? || (ci.is_a?(Hash) && ci.any?)
+
+      raise Invalid, "column #{gated.join(', ')}: requires_green_ci needs ci_required — the checks that gate each " \
+                     "repo's PR ({repo => [check names]}); the board names none"
     end
 
     # Back to the template (the project's rows replaced by its copy; refused like a save when cards sit in a column the
@@ -895,7 +910,15 @@ module AgentsKanban
       card(id)
     end
 
-    PR_URL = %r{\Ahttps://github\.com/([\w.-]+/[\w.-]+)/pull/([1-9]\d*)\z}
+    # A PR URL: https://github.com/<owner>/<repo>/pull/<n> (GitHub), or https://<host>/<owner>/<repo>/pulls/<n> (Gitea;
+    # /pull/<n> is read there too: GitHub Enterprise and Forgejo-like hosts). <host> = a DNS name, optional :port; no
+    # userinfo, query or fragment. Captures: 1 host, 2 owner/name, 3 number.
+    PR_HOST = /[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*(?::\d{1,5})?/i
+    # a path segment is never only dots: "." / ".." would walk out of the repo in the host's API path
+    PR_SEGMENT = /(?!\.+(?![\w.-]))[\w.-]+/
+    PR_PATH = %r{#{PR_SEGMENT}/#{PR_SEGMENT}}
+    PR_URL = %r{\Ahttps://(github\.com)/(#{PR_PATH})/pull/([1-9]\d*)\z|\Ahttps://((?!github\.com/)#{PR_HOST})/(#{PR_PATH})/pulls?/([1-9]\d*)\z}i
+    PR_URL_FORMS = "https://github.com/<owner>/<repo>/pull/<n> or https://<host>/<owner>/<repo>/pulls/<n>"
     PR_ROLE = /\A[a-z][a-z0-9_-]{0,31}\z/
     MAX_PR_REASON = 500
 
@@ -909,8 +932,8 @@ module AgentsKanban
     # Logged as an `update` line "PR <role>: <url>".
     def assign_pr(id, url:, role:, by:)
       url = url.to_s.strip
-      m = url.match(PR_URL)
-      raise Invalid, "pr_url must be a GitHub pull request URL (https://github.com/<owner>/<repo>/pull/<n>)" unless m
+      repo, number = pr_repo_id(url)
+      raise Invalid, "pr_url must be a pull request URL: #{PR_URL_FORMS}" unless repo
       unless role.to_s.match?(PR_ROLE)
         raise Invalid, "role must be a lowercase word (a-z 0-9 _ -, at most 32): #{role.to_s[0, 40].inspect}"
       end
@@ -928,10 +951,10 @@ module AgentsKanban
           next if same_pr!(c, url, role) # assigned in between: still a no-op
 
           removed_prs!(c)
-          pr_role_check!(c, role, m[1])
+          pr_role_check!(c, role, repo)
           pr_elsewhere!(c, url)
           meta = c[:metadata] ? JSON.parse(JSON.generate(c[:metadata])) : {}
-          entry = { "url" => url, "repo" => m[1], "number" => m[2].to_i, "role" => role, "by" => by, "at" => @clock.call }
+          entry = { "url" => url, "repo" => repo, "number" => number, "role" => role, "by" => by, "at" => @clock.call }
           meta["prs"] = card_prs!(c) + [entry]
           json = JSON.generate(pr_metadata!(c, meta))
         rescue Invalid => e
@@ -963,7 +986,7 @@ module AgentsKanban
         c = card!(id)
         begin
           prs = card_prs!(c)
-          entry = prs.find { |p| p["url"].casecmp?(url) }
+          entry = prs.find { |p| same_pr_url?(p["url"], url) }
           unless entry
             have = prs.empty? ? "none" : prs.map { |p| "#{p['role']} #{p['url']}" }.join(", ")
             raise Invalid, "#{url} is not assigned to card ##{c[:id]} (its PRs: #{have})"
@@ -990,7 +1013,20 @@ module AgentsKanban
       card(id)
     end
 
-    PR_MENTION = %r{https://github\.com/[\w.-]+/[\w.-]+/pull/[1-9]\d*}
+    PR_MENTION = %r{https://(?:github\.com/#{PR_PATH}/pull/|(?!github\.com/)#{PR_HOST}/#{PR_PATH}/pulls?/)[1-9]\d*}i
+
+    # [repo id, number] of a PR URL, or nil when it is none. The repo id: owner/name on github.com, <host>/owner/name
+    # (host lowercase) on any other host — the one convention the host's prs: port and its tables use.
+    def pr_repo_id(url)
+      m = url.to_s.match(PR_URL) or return nil
+      m[1] ? [m[2], m[3].to_i] : ["#{m[4].downcase}/#{m[5]}", m[6].to_i]
+    end
+
+    # One PR is one [repo id, number] (repo in any case), whichever path word (/pull/N or /pulls/N) its URL carries.
+    def same_pr_url?(a, b)
+      ka, kb = [a, b].map { |u| (k = pr_repo_id(u)) && [k[0].downcase, k[1]] }
+      ka && kb ? ka == kb : a.to_s.casecmp?(b.to_s)
+    end
 
     # A report for a human to confirm, never acted on: every PR URL an open card (not archived, its column not of type
     # done / cancelled, not on a session board) names in its own text — its handoff `pr_url`, its description, its
@@ -1007,12 +1043,12 @@ module AgentsKanban
       open.flat_map do |row|
         c = hydrate(row)
         # assigned, or taken off on purpose (an unassign, the v14 migration): neither is "named but not assigned"
-        have = (card_prs!(c) + removed_prs!(c)).map { |p| p["url"].downcase }
+        have = (card_prs!(c) + removed_prs!(c)).map { |p| p["url"] }
         named = [["pr_url", c[:pr_url].to_s], ["description", c[:notes].to_s]] +
                 acts.fetch(c[:id], []).map { |a| ["#{a[:kind]} #{a[:id]}", a[:body].to_s] }
         seen = {}
         named.each do |where, text|
-          text.scan(PR_MENTION).each { |u| seen[u.downcase] ||= [u, where] unless have.include?(u.downcase) }
+          text.scan(PR_MENTION).each { |u| seen[u.downcase] ||= [u, where] unless have.any? { |h| same_pr_url?(h, u) } }
         end
         seen.values.map do |url, where|
           { card: c[:id], project: c[:project_slug], column: board_of(c[:project_slug]).label(c[:column]), url: url,
@@ -1023,7 +1059,7 @@ module AgentsKanban
 
     # true = the URL is already this card's PR under `role` (a no-op); under another role → Invalid
     def same_pr!(c, url, role)
-      had = card_prs!(c).find { |p| p["url"].casecmp?(url) }
+      had = card_prs!(c).find { |p| same_pr_url?(p["url"], url) }
       return false unless had
       return true if had["role"] == role
 
@@ -1080,11 +1116,12 @@ module AgentsKanban
     # the same PR (any case) assigned to another live card that is not cancelled → Invalid naming it. A card ON HOLD
     # still holds its PR (it comes back on release), but the refusal never names it: no agent learns a held card's id.
     def pr_elsewhere!(c, url)
-      number = url[%r{/pull/(\d+)\z}, 1]
-      cards.exclude(id: c[:id]).where(archived_at: nil).where(Sequel.like(:metadata, "%/pull/#{number}%")).all.each do |o|
+      number = url[%r{/pulls?/(\d+)\z}, 1]
+      like = Sequel.like(:metadata, "%/pull/#{number}%", "%/pulls/#{number}%")
+      cards.exclude(id: c[:id]).where(archived_at: nil).where(like).all.each do |o|
         meta = JSON.parse(o[:metadata])
         prs = meta.is_a?(Hash) && meta["prs"].is_a?(Array) ? meta["prs"] : []
-        had = prs.find { |p| p.is_a?(Hash) && p["url"].is_a?(String) && p["url"].casecmp?(url) }
+        had = prs.find { |p| p.is_a?(Hash) && p["url"].is_a?(String) && same_pr_url?(p["url"], url) }
         next unless had
         next if board_of(o[:project_slug]).type_of(o[:column]).key == "cancelled"
 

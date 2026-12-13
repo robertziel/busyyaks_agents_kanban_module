@@ -401,6 +401,25 @@ export const fr: Translation<typeof en, "fr"> = {
   "editor.greenCiTitle":
     "Activé\u00a0: la validation de sortie de ce gate attend que les checks de la PR de la carte soient verts\u00a0; une remise vers lui n’attend que tant qu’ils sont non lus ou rouges (une CI en cours est acceptée, la carte attend en suspens) · Désactivé (par défaut)\u00a0: la CI n’est jamais consultée ici",
   "editor.greenCi": "Exige une CI verte",
+  "editor.ci": "Checks CI requis",
+  "editor.ciHint":
+    "Par dépôt (owner/name, ou host/owner/name sur un autre hôte git) : les checks qui doivent être verts avant l’approbation de la PR d’un gate. Un check par ligne — un nom peut contenir des virgules, des barres obliques et des parenthèses. Utilisé par les gates qui exigent une CI verte.",
+  "editor.ciNone": "Aucun dépôt ne nomme de checks requis.",
+  "editor.ciRepo": "Dépôt",
+  "editor.ciRepoPlaceholder": "owner/name",
+  "editor.ciRepoAria": "Dépôt de l’ensemble de checks {n}",
+  "editor.ciChecks": "Checks (un par ligne)",
+  "editor.ciChecksAria": "Checks de l’ensemble {n}",
+  "editor.ciAdd": "+ Dépôt",
+  "editor.ciRemove": "Retirer",
+  "editor.ciRemoveAria": "Retirer l’ensemble de checks {n}",
+  "editor.ciRemoveRepoAria": "Retirer {repo}",
+  "editor.ciChecksPlaceholder": "ci/test (push)",
+  "editor.ciRepoMissing": "Indiquez le dépôt de ces checks",
+  "editor.ciRepoShape": "Utilisez owner/name ou host/owner/name, sans espace",
+  "editor.ciRepoDuplicate": "Ce dépôt figure déjà plus haut (casse ignorée)",
+  "editor.ciChecksNone": "Indiquez au moins un check",
+  "editor.ciChecksTwice": "Un check figure deux fois",
   "editor.moved":
     "Déplacé pour cette session\u00a0; Auto-disposition le remet en place. Les positions ne sont pas enregistrées.",
   "editor.placed":

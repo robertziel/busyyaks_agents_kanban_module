@@ -144,6 +144,7 @@ class OperatorUnstuckTest < Minitest::Test
   def test_an_approval_in_place_on_a_step_that_is_not_final_says_the_card_stays
     hash = KanbanTest.board_hash("local_v4", green_ci: true)
     hash["transitions"].find { |t| t["name"] == "Merge" }["to"] = "deploy_check"
+    hash["ci_required"] = { "acme/widget" => ["ci"] }
     local.board_save("p", hash, by: OP)
     id = local_card
     local.move(id, column: "awaiting_merge", by: OP)

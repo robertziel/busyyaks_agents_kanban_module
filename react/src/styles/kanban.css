@@ -6469,3 +6469,46 @@
   background: var(--ak-mat-fill-2);
   color: var(--ak-ink);
 }
+/* the board editor's "Required CI checks": a repo's id and its checks, one set per row; stacked on a phone */
+.ak-root .kb-ci-row {
+  display: grid;
+  gap: 6px;
+  padding: 6px 0;
+  border-top: 0.5px solid var(--ak-line);
+}
+.ak-root .kb-ci-row textarea,
+.ak-root .kb-ci-row input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  font: inherit;
+}
+.ak-root .kb-ci-row textarea {
+  resize: vertical;
+}
+/* Remove is compact and secondary, at the end of the repo's label line: the field keeps the row's whole width (a
+   host/owner/name is long) */
+.ak-root .kb-ci-head {
+  position: relative;
+}
+.ak-root .kb-ci-head > .kb-side-field > span {
+  display: flex;
+  align-items: center;
+  min-height: 26px;
+}
+.ak-root .kb-ci-remove {
+  position: absolute;
+  top: 0;
+  right: 0;
+  color: var(--ak-ink-faint);
+  background: transparent;
+}
+.ak-root .kb-ci-err {
+  margin: 0;
+  font-size: 0.85em;
+  color: var(--ak-bad);
+}
+.ak-root .kb-ci-row [aria-invalid="true"] {
+  border-color: var(--ak-bad);
+  box-shadow: inset 0 0 0 1px var(--ak-bad);
+}

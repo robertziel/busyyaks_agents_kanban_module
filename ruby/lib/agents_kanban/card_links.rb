@@ -36,7 +36,13 @@ module AgentsKanban
     REF = %r{(?:\b(?<kw>#{REF_KW})#{REF_LIST}|(?<![\w/])pull/(?<pull>\d{1,6})|(?<![\w&#])#(?<bare>\d{1,6}))(?!\w)}i
     REF_KIND = { "pr" => "pr", "pull" => "pr", "comment" => "comment", "event" => "comment", "card" => "card" }.freeze
 
-    # Web URLs for repos whose origin is on github.com. Any other host gets no link (nil), not a guess.
+    # The web port: how a repo's web URLs are built on its host. This one is GitHub's — repos whose origin is on
+    # github.com; any other host gets no link (nil), not a guess. A host that has other git hosts passes its own object
+    # (`web:` of build, Refs#web) answering the same five calls: repo_url(remote), commit_url(remote, sha),
+    # branch_url(repo, encoded_branch), blob_url(repo, ref, path, project) (nil = no link: the checkout has no
+    # ref to name — ref is "HEAD" on a detached or unborn checkout), pr_segment(repo), pr_repo?(repo) (may a bare "PR #N"
+    # link to this PR URL's repo: the card's pr_url is an agent's, so only the hosts the port knows) — repo = what
+    # repo_url answered.
     module Github
       module_function
 
@@ -49,13 +55,18 @@ module AgentsKanban
         base = repo_url(remote)
         base && "#{base}/commit/#{sha}"
       end
+
+      def branch_url(repo, branch) = "#{repo}/tree/#{branch}"
+      def blob_url(repo, ref, path, _project) = "#{repo}/blob/#{ref}/#{path}"
+      def pr_segment(_repo) = "pull"
+      def pr_repo?(repo) = repo.to_s.downcase.start_with?("https://github.com/")
     end
 
     # What a #N can point at on one card: the repo (PR URLs), the handoff pr_url, the card's activity ids, its board
     # (slug), card_slugs: ->(ids) { {id => project_slug} } for the cards that exist (any board), and card_path:
     # ->(slug, id) { the host's URL that opens that card } (busyyaks: /projects/<slug>?tab=board&card=N).
-    Refs = Struct.new(:repo, :pr_url, :activity_ids, :slug, :card_slugs, :card_path, keyword_init: true) do
-      def pr_n = pr_url.to_s[%r{/pull/(\d+)}, 1]&.to_i
+    Refs = Struct.new(:repo, :pr_url, :activity_ids, :slug, :card_slugs, :card_path, :web, keyword_init: true) do
+      def pr_n = pr_url.to_s[%r{/pulls?/(\d+)}, 1]&.to_i
 
       # kind (pr|comment|card, nil = bare), n, slugs {id => slug} → [kind, url], or nil (stays plain text)
       def resolve(kind, n, slugs)
@@ -74,31 +85,45 @@ module AgentsKanban
 
       # The repo the work's PRs go to: the handoff pr_url's repo, else `repo` (the host's — the branch's push remote,
       # not necessarily origin: e.g. a private `*_local` repo beside a public origin).
-      def pr_repo = CardLinks.pr_repo(pr_url) || repo
+      def pr_repo = CardLinks.pr_repo(pr_url, web || Github) || repo
 
       def pr_link(n)
         return ["pr", pr_url] if pr_n == n
 
         r = pr_repo
-        r ? ["pr", "#{r}/pull/#{n}"] : nil
+        r ? ["pr", "#{r}/#{pr_word(r)}/#{n}"] : nil
+      end
+
+      # the path word of the PR URL when its repo is the one linked to, else the host port's own for that repo
+      def pr_word(repo)
+        own = repo == CardLinks.pr_repo(pr_url, web || Github)
+        CardLinks.pr_segment(own ? pr_url : nil, (web || Github).pr_segment(repo))
       end
     end
 
     module_function
 
-    # https://github.com/<owner>/<repo> of a GitHub PR URL, else nil.
-    def pr_repo(pr_url) = pr_url.to_s[%r{\Ahttps://github\.com/[\w.-]+/[\w.-]+(?=/pull/\d)}]
+    # https://<host>/<owner>/<repo> of a PR URL (GitHub /pull/N, Gitea /pulls/N), else nil — and nil when the web port
+    # does not know that host (a card's pr_url is an agent's: "PR #N" never links to a host it names on its own).
+    def pr_repo(pr_url, web = Github)
+      repo = pr_url.to_s[%r{\Ahttps://(?:#{Store::PR_HOST})/#{Store::PR_PATH}(?=/pulls?/\d)}o]
+      repo && web.pr_repo?(repo) ? repo : nil
+    end
+
+    # "pull" (GitHub) or "pulls" (Gitea): the path word of this PR URL's host; the repo's host's own (`default`) when the
+    # URL is none.
+    def pr_segment(pr_url, default = "pull") = pr_url.to_s[%r{/(pulls?)/\d+}, 1] || default
 
     # card: {title, notes, pr_url?, ci_url?}, texts: comment bodies, project: {path, remote, slug} or nil (remote = the
     # repo the work is pushed to — the host picks it; busyyaks: the branch's push remote), commits: ->(shas) { {sha => row} }
-    def build(card, texts, project, commits:, git:, branch_cache: nil)
+    def build(card, texts, project, commits:, git:, branch_cache: nil, web: Github)
       text = [card[:title], card[:notes], *texts].compact.join("\n")
-      repo = project && Github.repo_url(project[:remote])
+      repo = project && web.repo_url(project[:remote])
       links = []
       links << { kind: "repo", label: project[:slug], url: repo } if repo
       # the handoff's PR and CI build come first: they are what a human checks
       if card[:pr_url]
-        n = card[:pr_url][%r{/pull/(\d+)}, 1]
+        n = card[:pr_url][%r{/pulls?/(\d+)}, 1]
         links << { kind: "pr", label: n ? "##{n}" : "PR", url: card[:pr_url] }
       end
       links << { kind: "ci", label: ci_label(card[:ci_url]), url: card[:ci_url] } if card[:ci_url]
@@ -114,7 +139,7 @@ module AgentsKanban
         known = branch_cache ? (branch_cache[project[:path]] ||= git.branches(project)) : git.branches(project)
         words = text.scan(WORD).map { |w| w.sub(/[.,;:!?)]+\z/, "") }.to_set
         (words & known).sort.each do |b|
-          links << { kind: "branch", label: b, url: "#{repo}/tree/#{b.split('/').map { |s| ERB::Util.url_encode(s) }.join('/')}" }
+          links << { kind: "branch", label: b, url: web.branch_url(repo, b.split("/").map { |s| ERB::Util.url_encode(s) }.join("/")) }
         end
       end
 
@@ -126,18 +151,21 @@ module AgentsKanban
         head = found.value?("HEAD") ? git.default_ref(project) : nil
         paths.each do |f|
           ref = found[f] or next
-          links << { kind: "file", label: f, url: "#{repo}/blob/#{ref == 'HEAD' ? head : ref}/#{f}" }
+          url = web.blob_url(repo, ref == "HEAD" ? head : ref, f, project) or next
+          links << { kind: "file", label: f, url: url }
         end
         # PRs the text names as PRs ("PR #12", "PRs: #93, 84", "pull/12"); a bare #N is never assumed to be one
-        pr_base = pr_repo(card[:pr_url]) || repo
+        pr_base = pr_repo(card[:pr_url], web) || repo
+        known = pr_base == pr_repo(card[:pr_url], web)
+        segment = pr_segment(known ? card[:pr_url] : nil, web.pr_segment(pr_base))
         ref_tokens(text).filter_map { |kind, n, _, _| n if kind == "pr" }.uniq.first(30).each do |n|
-          links << { kind: "pr", label: "##{n}", url: "#{pr_base}/pull/#{n}" }
+          links << { kind: "pr", label: "##{n}", url: "#{pr_base}/#{segment}/#{n}" }
         end
       end
 
       shas = text.scan(SHA).uniq
       commits.call(shas).each do |sha, c|
-        url = Github.commit_url(project && project[:remote], c[:sha])
+        url = web.commit_url(project && project[:remote], c[:sha])
         links << { kind: "commit", label: "#{sha[0, 9]} #{c[:subject].to_s[0, 60]}", url: url || "/commit/#{c[:sha]}" }
       end
       links.uniq { |l| l[:url] }

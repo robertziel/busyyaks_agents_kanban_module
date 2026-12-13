@@ -17,6 +17,12 @@
 #              template sets it nowhere. README § Use case: a gate that waits for green CI
 #   done       finished (finishes a parent; terminal; operator-only; agents enter from a gate only, approved)
 #   cancelled  stopped (terminal; operator-only; finishes nothing)
+# ci_required (optional): the checks that gate each repo's PR — {repo: [check names]}, repo = owner/name or
+# host/owner/name (another git host; github.com is owner/name). A board with a `requires_green_ci` gate needs it (the
+# save is refused without). The template names none: it belongs to a project's own board, set in the Workflow editor.
+#   ci_required:
+#     acme/widget: [ci]
+#     gitea.example.test/acme/widget_mirror: ["ci / ci"]
 # A question for the operator is a FLAG on the card (kanban_ask → needs_operator), not a column: the card keeps its
 # place; so is an external blocker (kanban_block → blocked_external).
 columns:

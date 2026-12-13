@@ -57,6 +57,8 @@ import type {
   WorkflowTransition,
 } from "../types";
 import { Select } from "./Select";
+import { CiRequiredEditor } from "./CiRequiredEditor";
+import { mapOf, rowErrors, rowsOf, sameCi, type CiRow } from "../lib/ciRequired";
 
 const RESIZE_SETTLE_MS = 120; // the graph box's size is read again this long after its last resize
 
@@ -105,7 +107,15 @@ const same = (a: BoardShape, b: BoardShape) => JSON.stringify(a) === JSON.string
 const ZOOMS = { min: 0.2, max: 2 };
 const clampZoom = (z: number) => Math.min(ZOOMS.max, Math.max(ZOOMS.min, Math.round(z * 100) / 100));
 
-export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose: () => void; onSaved: () => void }) {
+export function BoardEditor({
+  slug,
+  onClose: close,
+  onSaved,
+}: {
+  slug: string;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
   const { api, board: initial } = useKanbanHost();
   const ref = useRef<HTMLDialogElement>(null);
   const graphRef = useRef<HTMLDivElement>(null);
@@ -122,28 +132,41 @@ export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose:
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [newKeys, setNewKeys] = useState<string[]>([]); // columns added in this draft: their key follows the label
+  const [ciRows, setCiRows] = useState<CiRow[]>(() => rowsOf(initial.ci_required)); // required CI checks, per repo
+  const [ciRefused, setCiRefused] = useState(0); // Saves refused for a row: from the first on the rows' errors show, and follow the typing
+  const ciRef = useRef<HTMLDivElement>(null);
+  const bannerRef = useRef<HTMLDivElement>(null);
 
+  // the host's onClose is a new function on every render of the board (its poll): read through a ref, so a render never
+  // closes and reopens the dialog — that moves the focus out of the field being typed in
+  const onClose = useRef(close);
+  useEffect(() => {
+    onClose.current = close;
+  }, [close]);
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) d.showModal();
-    const onCancel = (e: Event) => (e.preventDefault(), onClose());
+    const onCancel = (e: Event) => (e.preventDefault(), onClose.current());
     d?.addEventListener("cancel", onCancel);
     return () => {
       d?.removeEventListener("cancel", onCancel);
       if (d?.open) d.close();
     };
-  }, [onClose]);
+  }, []);
 
   const take = (d: BoardShapeData) => {
     setData(d);
     setDraft(clone(d));
     setMoved({});
     setNewKeys([]);
+    setCiRows(rowsOf(d.ci_required));
+    setCiRefused(0);
     setSel(null);
     setError(null);
   };
   const run = async (fn: () => Promise<BoardShapeData>) => {
     setBusy(true);
+    setError(null); // the same refusal again is a new banner, brought into view again
     try {
       take(await fn());
       onSaved();
@@ -203,7 +226,33 @@ export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose:
   const noteCount = Object.values(layout.notes).reduce((n, l) => n + l.length, 0);
   const wild = draft.transitions.map((t, i) => [t, i] as const).filter(([t]) => isWildcard(t));
   const noted: Note[] = Object.values(layout.notes).flat();
-  const dirty = !same(draft, { columns: data.columns, transitions: data.transitions });
+  const ci = mapOf(ciRows);
+  const ciErrors = rowErrors(ciRows);
+  const dirty =
+    !same(draft, { columns: data.columns, transitions: data.transitions }) || !sameCi(ci, data.ci_required ?? {});
+  // a failed Save brings its banner into view (it sits above a long editor)
+  useEffect(() => {
+    if (error) bannerRef.current?.scrollIntoView({ block: "nearest" });
+  }, [error]);
+  // a Save refused for a row: the first bad field takes the focus, and its whole row comes into view once the message
+  // under the field is drawn
+  useEffect(() => {
+    if (ciRefused === 0) return;
+    const field = ciRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    field?.focus();
+    field?.closest(".kb-ci-row")?.scrollIntoView({ block: "nearest" });
+  }, [ciRefused]);
+  // the draft as the server takes it: ci_required only when the board names some (absent = none). A row with something
+  // wrong is not sent: it is marked
+  const save = () => {
+    if (Object.keys(ciErrors).length > 0) {
+      setError(null); // an earlier refusal of the server is not about this draft
+      setCiRefused((n) => n + 1);
+      return;
+    }
+    const shape: BoardShape = Object.keys(ci).length > 0 ? { ...draft, ci_required: ci } : draft;
+    void run(() => api.boardShapeSave(slug, shape));
+  };
 
   // pointer → graph coordinates (the SVG is drawn at zoom × its natural size; a box of no size — jsdom — maps 1:1)
   const toGraph = (e: { clientX: number; clientY: number }) => {
@@ -392,12 +441,12 @@ export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose:
         <button type="button" className="btn small" onClick={() => zoomBy(0.2)} aria-label={tr("editor.zoomIn")}>
           +
         </button>
-        <button type="button" className="btn small" aria-label={tr("help.close")} onClick={onClose}>
+        <button type="button" className="btn small" aria-label={tr("help.close")} onClick={close}>
           ✕
         </button>
       </header>
       {error && (
-        <div className="flash bad" role="alert">
+        <div className="flash bad" role="alert" ref={bannerRef}>
           <i className="dot bad" />
           <span>{error}</span>
         </div>
@@ -905,6 +954,9 @@ export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose:
               </ul>
             </section>
           )}
+          <div ref={ciRef}>
+            <CiRequiredEditor rows={ciRows} errors={ciRefused > 0 ? ciErrors : {}} onChange={setCiRows} />
+          </div>
         </aside>
       </div>
       <footer className="kb-be-actions">
@@ -921,12 +973,7 @@ export function BoardEditor({ slug, onClose, onSaved }: { slug: string; onClose:
         <button type="button" className="btn small" disabled={busy || !dirty} onClick={() => take(data)}>
           {tr("editor.discard")}
         </button>
-        <button
-          type="button"
-          className="btn primary small"
-          disabled={busy || !dirty}
-          onClick={() => void run(() => api.boardShapeSave(slug, draft))}
-        >
+        <button type="button" className="btn primary small" disabled={busy || !dirty} onClick={save}>
           {tr("editor.save")}
         </button>
       </footer>

@@ -163,7 +163,9 @@ checks say. A gate column opts in, one gate at a time, with `requires_green_ci: 
    { "key": "deploy_check", "label": "Deploy check", "type": "gate", "requires_green_ci": true }
    ```
 
-   Only a `gate` column takes it (`true` elsewhere is refused); the step it gates is the gate's one forward operator
+   Only a `gate` column takes it (`true` elsewhere is refused); a board with such a gate also names the checks that
+   gate each repo's PR, under `ci_required` (`{"acme/widget": ["ci"]}`; in the editor: **Required CI checks**, one check
+   per line) — saving the board without it is refused. The step it gates is the gate's one forward operator
    exit (`rules.gates.approvals`, `from` = this gate); `rules.green_ci` lists the gates that ask.
 3. Check it: hand a card off into the gate while its PR is red — refused with the state; green — accepted, and the
    operator's Approve answers at once.

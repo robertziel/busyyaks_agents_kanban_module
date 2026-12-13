@@ -62,7 +62,7 @@ module AgentsKanban
     def json(slug, by:, board: nil)
       b = board || fetch(slug, by: by)
       row = boards_t.where(project_slug: slug.to_s).first
-      { **b.to_h.transform_keys(&:to_sym), rules: b.rules, types: ColumnTypes.json,
+      { **b.to_h.transform_keys(&:to_sym), ci_required: b.ci_required, rules: b.rules, types: ColumnTypes.json,
         updated_by: row[:updated_by], updated: Store.iso(row[:updated_at]), }
     end
 
@@ -104,9 +104,12 @@ module AgentsKanban
 
     # The project's rows deleted and the template instantiated again for it (refused like a save when cards sit in a
     # column the template lacks). → the Board.
+    # The project's own ci_required (it belongs to the project, not the template) is KEPT.
     def reset(slug, by:, cards_in:)
-      b = save(slug, template.to_h, by: by, cards_in: cards_in)
-      b
+      own = ci_of(boards_t.where(project_slug: slug.to_s).first)
+      hash = template.to_h
+      hash = hash.merge("ci_required" => own) unless own.empty?
+      save(slug, hash, by: by, cards_in: cards_in)
     end
 
     # ── session boards (HostConfig#session_boards): a board row whose slug is the host's prefix + a session name ──
@@ -184,6 +187,7 @@ module AgentsKanban
 
       legacy = :"#{@t[:cards].to_s.delete_suffix('cards')}workflows"
       report = { template: "kept", created: [], from_workflows: [], dropped_workflows: false }
+      template_names_no_ci!(Board.new(template, host: @host)) unless template?
       @db.transaction do
         if template?
           tpl = self.template
@@ -326,6 +330,7 @@ module AgentsKanban
             { "key" => key.(c[:key]), "label" => map.dig(c[:key], "label") || c[:label], "type" => c[:type],
               "hide_after_hours" => c[:hide_after_hours], **green_ci_of(c), }
           end,
+          **ci_hash(boards_t.where(project_slug: slug).first),
           "transitions" => transitions_t.where(project_slug: slug).order(:position, :id).all.map do |r|
             from = JSON.parse(r[:from_keys])
             { "name" => names.fetch(r[:name], r[:name]), "from" => from.is_a?(Array) ? from.map(&key) : key.(from),
@@ -430,10 +435,10 @@ module AgentsKanban
         transitions = trs.map do |r|
           transition_of(r)
         end
-        hash = { "columns" => columns, "transitions" => transitions }
+        hash = { "columns" => columns, "transitions" => transitions, **ci_hash(boards_t.where(project_slug: slug).first) }
         rs = reshape[slug]
         if rs
-          hash = rs.fetch("board")
+          hash = { **ci_hash(boards_t.where(project_slug: slug).first), **rs.fetch("board") }
           report["moved"] = remap_cards(slug, rs.fetch("cards"), cards_t, who, clock.call)
         end
         b = begin
@@ -524,7 +529,8 @@ module AgentsKanban
     # The rows of these slugs → {slug => Board} (only the slugs that have rows). A row set that does not validate
     # raises Invalid naming the project.
     def loaded(slugs)
-      slugs = boards_t.where(project_slug: slugs).select_map(:project_slug) # a board IS its `boards` row
+      rows = boards_t.where(project_slug: slugs).all.to_h { |r| [r[:project_slug], r] } # a board IS its `boards` row
+      slugs = rows.keys
       return {} if slugs.empty?
 
       cols = columns_t.where(project_slug: slugs).order(:project_slug, :position, :id).all.group_by { |r| r[:project_slug] }
@@ -537,8 +543,26 @@ module AgentsKanban
         transitions = (trs[slug] || []).map do |r|
           transition_of(r)
         end
-        [slug, board!(slug, { "columns" => columns, "transitions" => transitions })]
+        [slug, board!(slug, { "columns" => columns, "transitions" => transitions, **ci_hash(rows[slug]) })]
       end
+    end
+
+    # a board row's stored ci_required: JSON {repo => [checks]}; null or a table before v23 = none
+    def ci_of(row)
+      raw = row && row[:ci_required]
+      return {} if raw.nil? || raw.empty?
+
+      JSON.parse(raw)
+    rescue JSON::ParserError
+      # a save and a reset read the stored board first, so neither can repair this row: the message names what does
+      raise Invalid, "the stored ci_required of #{board_name(row[:project_slug])} is not JSON: set " \
+                     "#{@t[:boards]}.ci_required to NULL for it in the database, then name the checks again"
+    end
+
+    # the board hash's optional key from a row: {} when the board names none
+    def ci_hash(row)
+      ci = ci_of(row)
+      ci.empty? ? {} : { "ci_required" => ci }
     end
 
     # a stored column's requires_green_ci: 1 = true; 0, null or a table before v16 = false (never asked)
@@ -574,13 +598,25 @@ module AgentsKanban
       tpl
     end
 
+    # the checks belong to a project's own board, never to the template every project is copied from
+    def template_names_no_ci!(board)
+      return if board.ci_required.empty?
+
+      raise Invalid, "the board template names no ci_required: the checks belong to a project's own board"
+    end
+
+    def stored_ci(board) = board.ci_required.empty? ? nil : JSON.generate(board.ci_required)
+
     # The `boards` row first (create: an INSERT — its unique project_slug is the lock two first readers race on, the
     # loser's violation is the signal; a save updates or inserts), then the rows.
     def write(slug, board, by:, at: nil, create: false)
       now = at || @clock.call
+      template_names_no_ci!(board) if slug == Board::TEMPLATE
       @db.transaction(savepoint: true) do
-        n = create ? 0 : boards_t.where(project_slug: slug).update(updated_by: by, updated_at: now)
-        boards_t.insert(project_slug: slug, updated_by: by, updated_at: now, created_at: now) if n.zero?
+        # a table before v23 has no boards.ci_required: the board is stored without it
+        ci = boards_t.columns.include?(:ci_required) ? { ci_required: stored_ci(board) } : {}
+        n = create ? 0 : boards_t.where(project_slug: slug).update(updated_by: by, updated_at: now, **ci)
+        boards_t.insert(project_slug: slug, updated_by: by, updated_at: now, created_at: now, **ci) if n.zero?
         columns_t.where(project_slug: slug).delete
         transitions_t.where(project_slug: slug).delete
         # a v6 table (the host's v6 migration seeding a fresh DB, before its v7 step) has no hide_after_hours yet:

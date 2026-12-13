@@ -118,3 +118,6 @@ class Anim {
   }
 }
 Element.prototype.animate = () => new Anim() as unknown as Animation;
+
+// jsdom has no scrollIntoView (a failed Save brings its banner into view): a no-op a test can spy on
+Element.prototype.scrollIntoView = function () {};

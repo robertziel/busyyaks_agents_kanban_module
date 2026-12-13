@@ -553,7 +553,7 @@ module AgentsKanban
     def board_shape_save(slug, b, by:)
       p = project!(slug) or return not_found("no project #{slug}")
       refusing do
-        only!(b, Board::KEYS)
+        only!(b, Board::KEYS + Board::OPTIONAL_KEYS)
         [200, @store.board_save(p[:slug], b, by: by)]
       end
     end
