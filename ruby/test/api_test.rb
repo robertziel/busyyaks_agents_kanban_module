@@ -468,7 +468,7 @@ class ApiTest < Minitest::Test
   # a stored board the host no longer fits takes the board read down LOUDLY (422 with the reason), never a stand-in
   def test_a_board_the_host_no_longer_fits_is_refused_on_read
     @api.create("g/r", { "title" => "A", "column" => "todo" }, by: "o")
-    nohand = AgentsKanban::HostConfig.new(JSON.parse(JSON.generate(config.to_h)).merge("handoff" => nil))
+    nohand = AgentsKanban::HostConfig.new(JSON.parse(JSON.generate(config.to_h)).merge("handoff" => nil, "sub_boards" => nil))
     api = AgentsKanban::Api.new(store: store(nohand), attachments: @att, markdown: md, projects: ->(s) { @projects[s] })
     s, j = api.board("g/r")
     assert_equal 422, s

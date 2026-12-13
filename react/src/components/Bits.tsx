@@ -14,7 +14,7 @@ import { usePersonAvatar } from "../lib/avatar";
 import { wearsFace, type Mood } from "../lib/face";
 import { hue, initials } from "../lib/format";
 import { t } from "../i18n/board";
-import type { Card, SessionLinks } from "../types";
+import type { Card, SessionLinks, SubBoardRollup } from "../types";
 import { AgentFace } from "./AgentFace";
 
 // Who it is, at a glance: a person (an identity that is an email address) keeps the initials; an agent wears its
@@ -237,3 +237,31 @@ export const Html = forwardRef<HTMLDivElement, HtmlProps>(function Html({ html, 
   );
   return <div ref={setRef} className={className} onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />;
 });
+
+// A split card's sub-board: "Subtickets done/total", a link to the sub-board when the host has a page for it
+export function SubChip({ sub, href }: { sub: SubBoardRollup; href: string | null }) {
+  const label = t("subs.chip", { done: sub.done + sub.cancelled, total: sub.total });
+  const base = t("subs.chipTitle", { branch: sub.branch });
+  const title = sub.held > 0 ? `${base} · ${t("subs.held", { held: sub.held })}` : base;
+  if (!href)
+    return (
+      <span className="kb-subchip" title={title}>
+        {label}
+      </span>
+    );
+  return (
+    <a
+      className="kb-subchip"
+      href={href}
+      title={`${t("subs.open")} · ${title}`}
+      aria-label={`${t("subs.open")}: ${label}`}
+      draggable={false}
+      onClick={(e) => e.stopPropagation()}
+    >
+      {label}
+      <span className="kb-subchip-go" aria-hidden="true">
+        ›
+      </span>
+    </a>
+  );
+}

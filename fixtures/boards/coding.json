@@ -100,6 +100,43 @@
       ]
     }
   },
+  "sub_boards": {
+    "separator": "~",
+    "board": {
+      "columns": [
+        { "key": "backlog", "label": "Backlog", "type": "parked" },
+        { "key": "todo", "label": "To do", "type": "queued" },
+        { "key": "doing", "label": "In progress", "type": "working" },
+        { "key": "agent_review", "label": "Agent review", "type": "review" },
+        { "key": "author", "label": "Author response", "type": "working" },
+        { "key": "human_review", "label": "Human review", "type": "gate" },
+        { "key": "awaiting_merge", "label": "Awaiting merge", "type": "gate" },
+        { "key": "subtickets", "label": "Subtickets", "type": "split" },
+        { "key": "done", "label": "Done", "type": "done" },
+        { "key": "cancelled", "label": "Cancelled", "type": "cancelled" }
+      ],
+      "transitions": [
+        { "name": "Prioritise", "from": "backlog", "to": "todo", "by": "operator" },
+        { "name": "Deprioritise", "from": "todo", "to": "backlog", "by": "any" },
+        { "name": "Start work", "from": "todo", "to": "doing", "by": "any" },
+        { "name": "Open PR", "from": "doing", "to": "agent_review", "by": "agent" },
+        { "name": "Comments posted", "from": "agent_review", "to": "author", "by": "agent" },
+        { "name": "Hand over", "from": "agent_review", "to": "human_review", "by": "agent" },
+        { "name": "All threads answered", "from": "author", "to": "agent_review", "by": "agent" },
+        { "name": "Approve", "from": "human_review", "to": "awaiting_merge", "by": "operator" },
+        { "name": "Changes requested", "from": "human_review", "to": "author", "by": "operator", "comment": true },
+        { "name": "Merge", "from": "awaiting_merge", "to": "done", "by": "agent" },
+        { "name": "Reopen", "from": "done", "to": "doing", "by": "operator", "comment": true },
+        {
+          "name": "Cancel",
+          "from": ["backlog", "todo", "doing", "agent_review", "author", "human_review", "awaiting_merge"],
+          "to": "cancelled",
+          "by": "operator"
+        },
+        { "name": "Move", "from": "*", "to": "*", "by": "operator" }
+      ]
+    }
+  },
   "session_dialogs": { "settle_seconds": 0, "context_minutes": 10 },
   "flags": { "reminder_hours": 24 },
   "review_loop": {

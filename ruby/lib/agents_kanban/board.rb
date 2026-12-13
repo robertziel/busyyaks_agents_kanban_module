@@ -25,6 +25,9 @@ module AgentsKanban
   #     false, CI is never asked there (the default: a board asks CI only where its workflow says so). to_h carries it
   #     only when true
   #   - at most one column of each singleton type (queued, done, cancelled)
+  #   - at most one split column, and only on a host with `sub_boards` (null there and a split column =
+  #     refused); no transition in or out of it for an agent (`by: operator` only; a fan-out "to *" is allowed: the Store
+  #     refuses an agent's move into it): kanban_split enters it, the engine leaves it
   #   - exactly one done column: what "finished" means on this board
   #   - a gate column needs the host's `handoff` parameters (HostConfig) — null there and a gate column = refused
   #   - the transitions as Workflow validates them (known columns, actors, no duplicates, one name → one target)
@@ -83,6 +86,7 @@ module AgentsKanban
       singletons!
       @workflow = Workflow.new(h["transitions"], keys: keys)
       operator_exit!
+      split_rules!
       @handoff = derive_handoff
       @approvals = derive_approvals
       @watchdog = derive_watchdog
@@ -126,6 +130,9 @@ module AgentsKanban
     def done_columns = flagged(:finishes)
     def done?(key) = column?(key) && type_of(key).finishes
     def terminal?(key) = column?(key) && type_of(key).terminal
+    # The split column, nil when the board has none: where a card waits while its sub-board runs.
+    def split_column = one_of_type("split")
+    def split?(key) = column?(key) && type_of(key).key == "split"
     def gate_columns = of_type("gate")
     def gate?(key) = column?(key) && type_of(key).key == "gate"
     def working_columns = of_type("working")
@@ -175,7 +182,7 @@ module AgentsKanban
         gates: { handoff: @handoff&.to_h, approvals: @approvals.map(&:to_h), watchdog: @watchdog&.to_h },
         dependencies: @dependencies && { done: @dependencies.done, blocked: @dependencies.blocked,
                                          promote: @dependencies.promote&.to_h, },
-        idle_column: idle_column, review_columns: review_columns,
+        idle_column: idle_column, review_columns: review_columns, split_column: split_column,
         hide_after_hours: hide_after_hours, green_ci: green_ci_columns, }
     end
 
@@ -245,6 +252,26 @@ module AgentsKanban
                        "#{out.map { |k| label(k) }.join(' / ')}: only the operator moves a card out of a " \
                        "#{type_of(out.first).key} column — make it by: operator#{rest}"
       end
+    end
+
+    # a split column needs a host with sub_boards, at most one per board, and is the operator's (and the
+    # engine's) alone — an edge in or out of it that an agent may take is refused, naming it. A fan-out ("to *") is the
+    # one exception into it: its target is the mover's choice and the Store refuses an agent's move into a split column.
+    def split_rules!
+      cols = of_type("split")
+      return if cols.empty?
+
+      unless @host.sub_boards
+        raise Invalid, "column #{cols.first} is a split column but the host config has sub_boards: null (no sub-boards here)"
+      end
+      raise Invalid, "columns #{cols.join(' and ')} are both split: a board has at most one split column" if cols.size > 1
+
+      bad = @workflow.edges.find { |e| e.by != "operator" && (split?(e.from) || (split?(e.to) && !e.fan_out)) }
+      return unless bad
+
+      raise Invalid, "transition #{bad.name.inspect} (by: #{bad.by}) #{split?(bad.from) ? 'leaves' : 'enters'} " \
+                     "#{label(cols.first)}: a split column has no way in or out for an agent (kanban_split enters it, " \
+                     "the engine leaves it) — make it by: operator"
     end
 
     def singletons!

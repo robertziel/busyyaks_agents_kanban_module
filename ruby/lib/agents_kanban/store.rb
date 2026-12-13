@@ -91,8 +91,9 @@ module AgentsKanban
       @tables = Schema.tables(config.table_prefix)
       # a session board is never instantiated from the project template: only session_board! creates one
       @repo = BoardRepo.new(db, tables: @tables, host: config, clock: clock,
-                                known: ->(s) { !session_slug?(s) && boards.call(s) })
+                                known: ->(s) { !session_slug?(s) && !sub_slug?(s) && boards.call(s) })
       @session_board = session_board_shape(config)
+      @sub_board = sub_board_shape(config)
       @attachment_ref = %r{\(#{Regexp.escape(config.attachment_url_prefix)}/(\d+)(?:/download)?\)}
       # an attachment a handoff's qa may not show (card 646): any "<prefix>/<id>" in its text — a link or picture in
       # any markdown form (title, <…>, spaces, a reference definition, a query, any host) or a bare URL — and any
@@ -148,6 +149,7 @@ module AgentsKanban
       board!(slug)
       not_session_shape!(slug)
       green_ci_port!(hash)
+      split_from_kept!(slug, hash)
       @repo.save(slug, hash, by: who!(by), cards_in: method(:cards_in_columns))
       board_json(slug)
     end
@@ -163,11 +165,25 @@ module AgentsKanban
                      "approval_checks) — this host has none: save the gate without it"
     end
 
+    # A column a live split card names as split_from is where it goes back to: a save that removes or renames it is
+    # refused, naming the card (the finish must always find its way back).
+    def split_from_kept!(slug, hash)
+      cols = hash.is_a?(Hash) && hash["columns"].is_a?(Array) ? hash["columns"] : (return)
+      keys = cols.filter_map { |c| c["key"] if c.is_a?(Hash) }
+      split = cards.where(project_slug: slug, archived_at: nil).exclude(split_from: nil).all
+      lost = split.reject { |c| keys.include?(c[:split_from]) }
+      return if lost.empty?
+
+      raise Invalid, "column #{lost.first[:split_from]} cannot be removed or renamed: card ##{lost.first[:id]} is split " \
+                     "from it and returns there when its sub-board is finished"
+    end
+
     # Back to the template (the project's rows replaced by its copy; refused like a save when cards sit in a column the
     # template lacks). → board_json
     def board_reset(slug, by:)
       board!(slug)
       not_session_shape!(slug)
+      split_from_kept!(slug, "columns" => board_of(Board::TEMPLATE).keys.map { |k| { "key" => k } })
       @repo.reset(slug, by: who!(by), cards_in: method(:cards_in_columns))
       board_json(slug)
     end
@@ -209,6 +225,200 @@ module AgentsKanban
 
     # The host's session board shape (a Board; nil when session boards are off).
     def board_of_session_shape = @session_board
+
+    # ── sub-boards: a card split into a board of its own (HostConfig#sub_boards) ───────────────
+    #
+    # The sub-board of card N on board S has the slug "S<separator>N" ("proj~829"; a sub-card split again: "proj~829~901").
+    # Card ids are global, so the last segment alone names the epic; the slug keeps the project readable. Who may act on
+    # a sub-board is who may act on its ROOT project's board (root_slug): registrations, claims, ownership, the lead's
+    # intake and spawns, the session caps. A session board has no sub-boards.
+
+    SPLIT_BRANCH = %r{\A[A-Za-z0-9][A-Za-z0-9._/-]*\z}
+    MAX_BRANCH = 200
+
+    def sub_boards? = !@config.sub_boards.nil?
+    def sub_separator = @config.sub_boards&.separator
+    def sub_slug?(slug) = sub_boards? && !session_slug?(slug) && slug.to_s.include?(sub_separator)
+    def sub_slug(parent, id) = "#{parent}#{sub_separator}#{id}"
+
+    # The project a board belongs to: the slug itself, or a sub-board's part before the first separator.
+    def root_slug(slug) = sub_slug?(slug) ? slug.to_s.split(sub_separator, 2).first : slug.to_s
+
+    # The sub-board's parent board slug ("proj~829~901" → "proj~829") and its epic card id (901); nil for any other slug.
+    def parent_slug(slug) = sub_slug?(slug) ? slug.to_s.rpartition(sub_separator).first : nil
+    def epic_id_of(slug)
+      return nil unless sub_slug?(slug)
+
+      last = slug.to_s.rpartition(sub_separator).last
+      last.match?(/\A[1-9]\d*\z/) ? last.to_i : nil
+    end
+
+    # The host's sub-board shape (a Board; nil when sub-boards are off).
+    def board_of_sub_shape = @sub_board
+
+    # Raises Invalid unless the board exists (a project, a session board of a live session, a sub-board whose epic is live).
+    def board_exists!(slug) = board!(slug)
+
+    # The slugs of the sub-boards (at any depth) of every board of `root`, existing ones only.
+    def sub_slugs_of(root)
+      return [] unless sub_boards?
+
+      pre = "#{root}#{sub_separator}"
+      @repo.boards_t.where(Sequel.function(:substr, :project_slug, 1, pre.length) => pre).select_map(:project_slug)
+    end
+
+    # The git branch a sub-board's PRs target (its epic's branch); nil for a board that is none.
+    def sub_branch(slug) = sub_slug?(slug) ? @repo.sub_row(slug)&.dig(:branch) : nil
+
+    # SPLIT the card into a sub-board of its own (kanban_split / the operator's Split): the sub-board is created from the
+    # host's sub_boards.board (or reopened when the card was split before), `branch` = the card's git branch, which its
+    # sub-PRs target (stored on the board), and the card moves into its board's split column, remembering the column it
+    # came from (split_from) — the engine moves it back there when every live sub-card is finished (sub_board_check!).
+    # An agent splits a card in a working column; the operator, one in any column that is not terminal. A card already
+    # split answers its slug. Refused: sub-boards off, a session board, a board with no split column, an archived or held
+    # card, a flagged one (agent), a bad branch. → {slug, state: "created" | "reopened" | "split", branch}
+    def split!(id, by:, branch:, agent: false)
+      raise Invalid, "sub-boards are off on this host (sub_boards: null)" unless sub_boards?
+
+      c = card!(id)
+      raise Invalid, "card #{id} is archived" if c[:archived_at]
+      raise Invalid, "no card #{id}" if agent && on_hold?(c)
+      raise Invalid, "card ##{c[:id]} is on hold: release it first" if on_hold?(c)
+      raise Invalid, "a session board's card is not split: only its session acts there" if session_slug?(c[:project_slug])
+
+      slug = sub_slug(c[:project_slug], c[:id])
+      if slug.length > Schema::SLUG_MAX
+        raise Invalid, "the sub-board slug #{slug[0, 40]}… is #{slug.length} characters, over the #{Schema::SLUG_MAX} " \
+                       "a board slug holds: split a card nearer the top of the chain"
+      end
+
+      b = board_of(c[:project_slug])
+      col = b.split_column or
+        raise Invalid, "#{c[:project_slug]} has no split column (type split): add one in the board editor first"
+      return { slug: slug, state: "split", branch: sub_branch(slug) } if c[:column] == col && c[:split_from]
+
+      split_allowed!(b, c, agent)
+      finished_sub_board!(slug)
+      branch = branch!(branch)
+      same_branch!(slug, branch)
+      by = who!(by)
+      state = @db.transaction do
+        st = @repo.open_sub_board(slug, @sub_board, branch: branch, by: by)
+        place(c, col, nil)
+        cards.where(id: c[:id]).update(split_from: c[:column], approved_at: nil, approved_by: nil, gate_head: nil,
+                                       gate_state: nil)
+        log(c[:id], "split", "#{b.label(c[:column])} → #{b.label(col)}: split into sub-board #{slug} (branch #{branch})", by)
+        st
+      end
+      { slug: slug, state: state, branch: branch }
+    end
+
+    # The branch the sub-PRs of an existing sub-board target is not changed by a later split: one branch, or Invalid.
+    def same_branch!(slug, branch)
+      had = @repo.sub_row(slug)&.dig(:branch)
+      return if had.nil? || had == branch
+
+      raise Invalid, "sub-board #{slug} already targets branch #{had}: split with that branch (not #{branch})"
+    end
+
+    # A sub-board that exists, has cards and whose cards are ALL finished is not split into again: its epic would sit in the
+    # split column with nothing left to finish (the check runs after a move, never at a split). The way: create the new
+    # sub-cards there first (a sub-board takes cards while its epic is live), then split.
+    def finished_sub_board!(slug)
+      return unless @repo.sub_row(slug)
+
+      rows = cards.where(project_slug: slug, archived_at: nil).select_map(:column)
+      sb = board_of(slug)
+      return if rows.empty? || rows.any? { |k| !sb.terminal?(k) }
+
+      raise Invalid, "every card on #{slug} is finished: add the new sub-cards there first, then split again"
+    end
+
+    # The engine's rule after every change that can finish a sub-card (move, archive, hold; never at a split): a sub-board
+    # whose cards (a HELD card counts as unfinished, an archived one is gone) all sit in its done or cancelled column sends
+    # its epic back from the split column to the column it was split from (an engine move, outside the workflow like a
+    # dependency's promotion), clears split_from and pings the epic's owner (sub_board_done). A sub-board with no card at
+    # all returns nothing — except when archiving its last card empties it (`archived: true`: that finishes it). A card
+    # added later to a finished sub-board does not move the epic anywhere: the owner splits it again. It never raises: the
+    # sub-card's own move, archive or hold already happened. A column to go back to that no longer exists leaves the epic
+    # in the split column, with a line on it and a ping.
+    def sub_board_check!(slug, archived: false)
+      return unless sub_slug?(slug)
+
+      epic = card(epic_id_of(slug) || -1)
+      return unless epic && !epic[:archived_at] && epic[:split_from] && epic[:project_slug] == parent_slug(slug)
+
+      pb = board_of(epic[:project_slug])
+      return unless pb.split?(epic[:column])
+
+      sb = board_of(slug)
+      rows = cards.where(project_slug: slug, archived_at: nil).select_map(:column)
+      return if (rows.empty? && !archived) || rows.any? { |k| !sb.terminal?(k) }
+
+      back = epic[:split_from]
+      sys = @config.system_author
+      return stuck_sub_board(epic, slug, back, pb, sys) unless pb.column?(back)
+
+      done = rows.count { |k| sb.done?(k) }
+      place(epic, back, nil)
+      cards.where(id: epic[:id]).update(split_from: nil)
+      log(epic[:id], "split", "sub-board #{slug} finished: #{done} done, #{rows.size - done} cancelled → back to " \
+                              "#{pb.label(back)}", sys)
+      enqueue_ping(card(epic[:id]), "sub_board_done", sys,
+                   "Sub-board #{slug} of card ##{epic[:id]} \"#{epic[:title]}\" finished (#{done} done, " \
+                   "#{rows.size - done} cancelled): the card is back in #{pb.label(back)} — carry on with it " \
+                   "(its own PR from the branch #{sub_branch(slug)})")
+    end
+
+    def stuck_sub_board(epic, slug, back, pb, sys)
+      why = "sub-board #{slug} finished but #{epic[:project_slug]} has no column #{back} to send ##{epic[:id]} back to: " \
+            "the card stays in #{pb.label(epic[:column])} until the operator moves it"
+      log(epic[:id], "split", why, sys)
+      enqueue_ping(card(epic[:id]), "sub_board_done", sys, why)
+    end
+
+    # {epic: {id, slug, title, column, branch}, parents: [{slug, epic_id, title}]} for a sub-board's slug (the board JSON's
+    # breadcrumbs: every ancestor board, the root project first); {} for any other board.
+    def sub_board_info(slug)
+      return {} unless sub_slug?(slug)
+
+      epic = card(epic_id_of(slug) || -1) or return {}
+      chain = []
+      s = parent_slug(slug)
+      while s
+        e = sub_slug?(s) ? card(epic_id_of(s) || -1) : nil
+        chain.unshift({ slug: s, epic_id: e && e[:id], title: e && e[:title] })
+        s = parent_slug(s)
+      end
+      { epic: { id: epic[:id], slug: epic[:project_slug], title: epic[:title], column: epic[:column],
+                branch: sub_branch(slug), },
+        parents: chain, }
+    end
+
+    # {slug => {slug:, branch:, total:, done:, cancelled:, columns: [{key, label, count}]}} for the sub-boards of the cards in
+    # `list` that exist — one grouped query over their live cards (the card JSON's `sub_board`).
+    def sub_board_rollups(list)
+      return {} unless sub_boards?
+
+      slugs = list.reject { |c| session_slug?(c[:project_slug]) }.map { |c| sub_slug(c[:project_slug], c[:id]) }
+      branches = @repo.sub_branches(slugs)
+      return {} if branches.empty?
+
+      counts = cards.where(project_slug: branches.keys, archived_at: nil, on_hold_at: nil)
+                    .group_and_count(:project_slug, :column).all.group_by { |r| r[:project_slug] }
+      held = held_cards_in(branches.keys).group_and_count(:project_slug).all.to_h { |r| [r[:project_slug], r[:count]] }
+      boards = boards_for(branches.keys)
+      branches.to_h do |slug, branch|
+        b = boards[slug]
+        per = (counts[slug] || []).to_h { |r| [r[:column], r[:count]] }
+        done = b.keys.sum { |k| b.done?(k) ? per[k].to_i : 0 }
+        cancelled = b.keys.sum { |k| b.terminal?(k) && !b.done?(k) ? per[k].to_i : 0 }
+        cols = b.keys.filter_map { |k| per[k].to_i.positive? ? { key: k, label: b.label(k), count: per[k] } : nil }
+        on_hold = held[slug].to_i # a held sub-card is unfinished (the finish check waits for it): in the total, never in done
+        [slug, { slug: slug, branch: branch, total: per.values.sum + on_hold, done: done, cancelled: cancelled,
+                 held: on_hold, columns: cols, },]
+      end
+    end
 
     # The card a comment / checklist / checklist item sits on (nil when there is none: the tool refuses with its own
     # reason) — what Tools reads to tell whether a call is about a session board.
@@ -443,14 +653,17 @@ module AgentsKanban
                   .all
       owned_at = activity_t.where(card_id: rows.map { |c| c[:id] }, kind: "owner").group_and_count(:card_id)
                            .select_append { max(:created_at).as(:at) }.as_hash(:card_id, :at)
-      boards = boards_for(regs.map { |r| r[:project_slug] }.uniq)
+      boards = boards_for((regs.map { |r| r[:project_slug] } + rows.map { |c| c[:project_slug] }).uniq)
       regs.to_h do |r|
-        b = boards[r[:project_slug]]
         mine = rows.select do |c|
-          c[:owner_session] == r[:session] && c[:owner_socket] == r[:socket] && c[:project_slug] == r[:project_slug] &&
+          c[:owner_session] == r[:session] && c[:owner_socket] == r[:socket] &&
+            root_slug(c[:project_slug]) == r[:project_slug] &&
             [c[:created_at], owned_at[c[:id]]].compact.max >= r[:launched_at]
         end
-        list = mine.sort_by { |c| [b.keys.index(c[:column]) || b.keys.size, c[:position], c[:id]] }.map do |c|
+        # a card is read on ITS board: a sub-board's columns are not its project's
+        order = ->(c) { boards[c[:project_slug]].keys.then { |ks| [ks.index(c[:column]) || ks.size, c[:position], c[:id]] } }
+        list = mine.sort_by(&order).map do |c|
+          b = boards[c[:project_slug]]
           t = b.column?(c[:column]) ? b.type_of(c[:column]) : nil
           { id: c[:id], project_slug: c[:project_slug], title: c[:title], column: c[:column],
             column_label: t ? b.label(c[:column]) : c[:column],
@@ -514,6 +727,9 @@ module AgentsKanban
                                          at: iso(c[:blocked_at]), },
             review_round: review_rounds(c)[c[:column]],
             parent: c[:parent_id], children: c[:children], blocked_by: c[:blocked_by], metadata: c[:metadata],
+            # the column the card was split from (it waits in the split column) and its sub-board's rollup
+            # {slug, branch, total, done, cancelled, columns: [{key, label, count}]} (decorated cards only; nil = none)
+            split_from: c[:split_from], sub_board: c[:sub_board],
             created_by: c[:created_by], created: iso(c[:created_at]), updated: iso(c[:updated_at]),
             archived: iso(c[:archived_at]),
             # the operator's ON HOLD (Store#hold): {at, by} | nil
@@ -560,7 +776,7 @@ module AgentsKanban
     # wins) — what a face's colour is drawn from. A name no session registered under (a subagent's own name, a person)
     # is absent: its type is unknown, never guessed from the name.
     def agent_types(slug)
-      sessions_t.where(project_slug: slug.to_s).order(:launched_at, :id).select(:agent_name, :type_key).all
+      sessions_t.where(project_slug: root_slug(slug)).order(:launched_at, :id).select(:agent_name, :type_key).all
                 .to_h { |r| [r[:agent_name], r[:type_key]] }
     end
 
@@ -598,6 +814,9 @@ module AgentsKanban
                       "moves a card into the work flow (#{b.label(column)} refused)"
       end
 
+      raise Invalid,
+"a card is not created in #{b.label(column)}: a split column is entered by splitting a card" if b.split?(column)
+
       by = who!(by)
       now = @clock.call
       pid = parent!(parent, slug, nil)
@@ -608,7 +827,7 @@ module AgentsKanban
       # card on B's board leaves it ownerless there — B's intake (a spawned worker, B's lead) takes it, B's sessions get
       # its pings — and the creator is only `created_by`. An unregistered session (started by hand) cannot be checked.
       reg = owner && open_session(owner)
-      elsewhere = reg && reg[:project_slug] != slug ? reg[:project_slug] : nil
+      elsewhere = reg && reg[:project_slug] != root_slug(slug) ? reg[:project_slug] : nil
       owner = nil if elsewhere
       # a lead owns the cards it creates (their pings reach it) but is never their assignee: they wait for a worker
       lead_made = owner && (lead_reg?(reg) || lead_agent?(by))
@@ -963,6 +1182,7 @@ module AgentsKanban
       raise Invalid, "column or transition is required" if column.nil? || column.to_s.empty?
 
       column = column!(b, column)
+      into_split!(b, c, column) unless agent # an agent is Denied by agent_move_rules!
       move_check!(b, c, column, agent: agent, handoff: handoff, withdraw: withdraw)
       by = who!(by)
       pos = position.nil? || position.to_s.empty? ? nil : Integer(position, exception: false)
@@ -1014,6 +1234,9 @@ module AgentsKanban
           # Only the operator's finish of a parent promotes its parked children; an agent's leaves them parked
           promote_children(c[:id], by) if b.done?(column) && !agent
           clear_flags_at_end(c, b, column, by) if b.terminal?(column)
+          # leaving the split column by hand ends the split (the sub-board stays); a finished sub-card may finish its board
+          cards.where(id: c[:id]).update(split_from: nil) if c[:split_from]
+          sub_board_check!(c[:project_slug])
         end
       end
       adopt_ownerless(only: c[:id]) if c[:column] != column && !agent
@@ -1034,6 +1257,7 @@ module AgentsKanban
           cards.where(id: c[:id]).update(archived_at: nil, updated_at: @clock.call, position: at_end)
         end
         log(c[:id], "archive", archived ? "archived" : "restored", by)
+        sub_board_check!(c[:project_slug], archived: true) if archived
       end
       card(id)
     end
@@ -1077,6 +1301,7 @@ module AgentsKanban
                 .compact
           was = was.empty? ? "" : " — #{was.join(' and ')} released"
           log(c[:id], "hold", "put on hold in #{b.label(c[:column])}#{was}", by)
+          sub_board_check!(c[:project_slug])
         else
           at_end = live(c[:project_slug]).where(column: c[:column]).count
           cards.where(id: c[:id]).update(on_hold_at: nil, on_hold_by: nil, position: at_end, updated_at: now)
@@ -1659,10 +1884,10 @@ module AgentsKanban
       blocked!(board_of(c[:project_slug]), nil, c[:blocked_by], "card ##{c[:id]}", claim: true)
       owner_session!(session.to_s.strip, socket) # before the assignee lands: a refused claim changes nothing
       reg = open_session(session.to_s.strip)
-      if reg && reg[:project_slug] != c[:project_slug]
+      if reg && reg[:project_slug] != root_slug(c[:project_slug])
         raise Denied, "session #{reg[:session]} is registered for #{reg[:project_slug]}: " \
                       "it cannot own a card on #{c[:project_slug]}'s board — " \
-                      "leave it to #{c[:project_slug]}'s sessions"
+                      "leave it to #{root_slug(c[:project_slug])}'s sessions"
       end
       parked_work!(board_of(c[:project_slug]), c, "claims")
       if lead_reg?(reg) || lead_agent?(assignee)
@@ -2024,60 +2249,66 @@ module AgentsKanban
         live.nil? || live.include?(name) || open.any? { |r| r[:session] == name && now - r[:launched_at] < grace }
       end
       changed = []
-      open.group_by { |r| r[:project_slug] }.each do |slug, rows|
-        b = board_of(slug)
-        takers = rows.select { |r| alive.(r[:session]) }
-          .map { |r| [r, @config.agent_type(r[:type_key])] }
-          .reject { |_, t| b.takes_columns(t).empty? }
-        taken = takers.flat_map { |_, t| b.takes_columns(t) }.uniq
-        # a missing assignee is filled from its alive registered owner in every watched column, with or without a
-        # taker running (a worker-owned In progress card would otherwise keep no assignee while no lead runs)
-        pool = live(slug).where(column: (taken + b.watched_columns).uniq)
-        pool = pool.where(id: only) if only
-        by_priority(pool.order(:column, :position, :id).all).each do |c|
-          owner_ok = c[:owner_session] && alive.(c[:owner_session])
-          next if owner_ok && !c[:assignee].to_s.strip.empty?
+      open.group_by { |r| r[:project_slug] }.each do |root, rows|
+        family = [root] + sub_slugs_of(root) # a sub-board's cards are taken like the project's own
+        family.each do |slug|
+          b = board_of(slug)
+          takers = rows.select { |r| alive.(r[:session]) }
+            .map { |r| [r, @config.agent_type(r[:type_key])] }
+            .reject { |_, t| b.takes_columns(t).empty? }
+          taken = takers.flat_map { |_, t| b.takes_columns(t) }.uniq
+          # a missing assignee is filled from its alive registered owner in every watched column, with or without a
+          # taker running (a worker-owned In progress card would otherwise keep no assignee while no lead runs)
+          pool = live(slug).where(column: (taken + b.watched_columns).uniq)
+          pool = pool.where(id: only) if only
+          by_priority(pool.order(:column, :position, :id).all).each do |c|
+            owner_ok = c[:owner_session] && alive.(c[:owner_session])
+            next if owner_ok && !c[:assignee].to_s.strip.empty?
 
-          own = owner_ok && rows.find { |r| r[:session] == c[:owner_session] }
-          next if own && lead_reg?(own) # the lead owns it and waits for a worker: never its assignee (card 612)
+            own = owner_ok && rows.find { |r| r[:session] == c[:owner_session] }
+            next if own && lead_reg?(own) # the lead owns it and waits for a worker: never its assignee
 
-          if owner_ok && own
-            r = own
-            why = "assignee filled from its owner session #{r[:session]}"
-          elsif owner_ok
-            next # an alive owner the board never registered: the operator's choice, left alone
-          else
-            next unless taken.include?(c[:column])
-
-            by_load = ->(x) { [cards.where(project_slug: slug, owner_session: x[:session], archived_at: nil).count, x[:id]] }
-            r, t = takers.select { |_, ty| b.takes_columns(ty).include?(c[:column]) }.min_by { |x, _| by_load.(x) } || next
-            why = if c[:owner_session]
-                    "owner session #{c[:owner_session]} is not alive — handed to session #{r[:session]} (#{t.key})"
-                  else
-                    "session #{r[:session]} (#{t.key}) takes #{b.label(c[:column])} cards"
-                  end
-          end
-          leads = lead_reg?(r)
-          @db.transaction do
-            cards.where(id: c[:id]).update(owner_session: r[:session], owner_socket: r[:socket], owner_missing_since: nil,
-                                           assignee: leads ? nil : r[:agent_name], updated_at: now)
-            if leads
-              log(c[:id], "owner",
-"owner session #{r[:session]} (#{r[:agent_name]}, the lead) — #{why} · waiting for a worker", by)
+            if owner_ok && own
+              r = own
+              why = "assignee filled from its owner session #{r[:session]}"
+            elsif owner_ok
+              next # an alive owner the board never registered: the operator's choice, left alone
             else
-              log(c[:id], "owner", "assigned to #{r[:agent_name]} — #{why}", by)
+              next unless taken.include?(c[:column])
+
+              by_load = lambda do |x|
+                [cards.where(project_slug: family, owner_session: x[:session], archived_at: nil).count, x[:id]]
+              end
+              r, t = takers.select { |_, ty| b.takes_columns(ty).include?(c[:column]) }.min_by { |x, _| by_load.(x) } || next
+              why = if c[:owner_session]
+                      "owner session #{c[:owner_session]} is not alive — handed to session #{r[:session]} (#{t.key})"
+                    else
+                      "session #{r[:session]} (#{t.key}) takes #{b.label(c[:column])} cards"
+                    end
             end
-            relay_undelivered(c[:id]) if c[:owner_session] != r[:session]
-            enqueue_ping(card(c[:id]), leads ? "lead_dispatch" : "assigned", by, leads ? "waits" : "assigned")
+            leads = lead_reg?(r)
+            @db.transaction do
+              cards.where(id: c[:id]).update(owner_session: r[:session], owner_socket: r[:socket], owner_missing_since: nil,
+                                             assignee: leads ? nil : r[:agent_name], updated_at: now)
+              if leads
+                log(c[:id], "owner",
+                    "owner session #{r[:session]} (#{r[:agent_name]}, the lead) — #{why} · waiting for a worker", by)
+              else
+                log(c[:id], "owner", "assigned to #{r[:agent_name]} — #{why}", by)
+              end
+              relay_undelivered(c[:id]) if c[:owner_session] != r[:session]
+              enqueue_ping(card(c[:id]), leads ? "lead_dispatch" : "assigned", by, leads ? "waits" : "assigned")
+            end
+            changed << c[:id]
           end
-          changed << c[:id]
         end
       end
       changed
     end
 
+    # project = the session's (root) project: a card on one of its sub-boards counts as its own
     def cards_t_cas(cid, project, session, socket, agent, now, from: nil)
-      cards.where(id: cid, project_slug: project, owner_session: from, archived_at: nil)
+      cards.where(id: cid, project_slug: [project] + sub_slugs_of(project), owner_session: from, archived_at: nil)
            .update(owner_session: session, owner_socket: socket.to_s, owner_missing_since: nil, assignee: agent,
                    updated_at: now)
     end
@@ -2177,7 +2408,7 @@ module AgentsKanban
     # from the next answer. Ownership alone is not presence: the host shows the assignee's face anyway.
     def presence(slug, live:)
       now = @clock.call
-      regs = sessions_t.where(ended_at: nil, project_slug: slug.to_s).order(:launched_at, :id).all
+      regs = sessions_t.where(ended_at: nil, project_slug: root_slug(slug)).order(:launched_at, :id).all
       at_work = regs.filter_map do |r|
         l = live[r[:session]] or next
         l = l.transform_keys(&:to_sym)
@@ -2386,7 +2617,7 @@ module AgentsKanban
                "#{tag} New comment on card ##{c[:id]} \"#{c[:title]}\" (#{b.label(c[:column])}, #{c[:project_slug]}) " \
                "by #{author}:\n\n#{clip}\n\n" \
                "Read the card with kanban_card id=#{c[:id]}, act on it, and reply with kanban_comment."
-             when "ci_idle", "pr_closed", "progress", "rebase_cleared"
+             when "ci_idle", "pr_closed", "progress", "rebase_cleared", "sub_board_done"
                "#{tag} #{body}"
              when "lead_dispatch"
                "#{tag} Card ##{c[:id]} \"#{c[:title]}\" (#{b.label(c[:column])}, #{c[:project_slug]}) " \
@@ -2910,7 +3141,7 @@ module AgentsKanban
     end
 
     def worker_wait_told!(c, b, now, live, grace)
-      lead = @config.lead_types.lazy.map { |t| running_lead(t.key, c[:project_slug], live: live, grace: grace) }
+      lead = @config.lead_types.lazy.map { |t| running_lead(t.key, root_slug(c[:project_slug]), live: live, grace: grace) }
                     .find(&:itself)
       mins = (now - c[:worker_wait_at]) / 60
       sys = @config.system_author
@@ -2932,14 +3163,18 @@ module AgentsKanban
     # (`live`), that own no open card (not archived, not in a terminal column). → rows, oldest first.
     def idle_workers(lead, live:)
       under = @config.agent_types.select { |t| t.under == lead[:type_key] }.map(&:key)
-      b = board_of(lead[:project_slug])
-      closed = b.keys.select { |k| b.terminal?(k) }
       sessions_t.where(ended_at: nil, project_slug: lead[:project_slug], type_key: under, lead_id: lead[:id])
                 .order(:id).all
                 .select { |r| live.include?(r[:session]) }
-                .reject do |r|
-        cards.where(owner_session: r[:session], owner_socket: r[:socket], archived_at: nil).exclude(column: closed).any?
-      end
+                .reject { |r| owns_open_card?(r) }
+    end
+
+    # Does the registration own a card that is not archived and not in a terminal column of ITS board (a sub-board's too)?
+    def owns_open_card?(reg)
+      rows = cards.where(owner_session: reg[:session], owner_socket: reg[:socket], archived_at: nil)
+                  .select(:project_slug, :column).all
+      boards = boards_for(rows.map { |r| r[:project_slug] }.uniq)
+      rows.any? { |r| !boards[r[:project_slug]].terminal?(r[:column]) }
     end
 
     # The lead gives a card waiting for a worker to one of its idle workers (idle_workers): owner + assignee = that
@@ -2949,7 +3184,7 @@ module AgentsKanban
     def assign_worker(id, worker:, lead:, live:, by:)
       c = card!(id)
       raise Invalid, "no card #{id}" if on_hold?(c)
-      unless c[:project_slug] == lead[:project_slug]
+      unless root_slug(c[:project_slug]) == lead[:project_slug]
         raise Denied, "card ##{c[:id]} is on #{c[:project_slug]}, not on #{lead[:project_slug]} (your board)"
       end
 
@@ -3627,13 +3862,60 @@ module AgentsKanban
     # the board's cards in sight: not archived, not on hold (Store#hold) — every view, count, watch and agent reads these
     def live(slug) = cards.where(project_slug: slug, archived_at: nil, on_hold_at: nil)
     # the operator's ON HOLD view of a board: its held cards, still in their columns
+    def held_cards_in(slugs) = cards.where(project_slug: slugs, archived_at: nil).exclude(on_hold_at: nil)
     def held_cards(slug) = cards.where(project_slug: slug, archived_at: nil).exclude(on_hold_at: nil)
 
     def board!(slug)
       raise Invalid, "no board #{slug}" unless slug.is_a?(String) && !slug.empty?
+      return live_sub_board!(slug) if sub_slug?(slug)
       return if session_slug?(slug) ? live_session_board?(slug) : @boards.call(slug)
 
       raise Invalid, session_slug?(slug) ? session_board_gone(slug) : "no board #{slug}"
+    end
+
+    # A sub-board exists while its row does, its root project is the host's and its epic card is live on the parent board
+    # (itself live, recursively): the slug names nothing else.
+    def live_sub_board!(slug)
+      parts = slug.to_s.split(sub_separator, -1)
+      unless parts.size > 1 && !parts.first.empty? && parts.drop(1).all? { |p| p.match?(/\A[1-9]\d*\z/) }
+        raise Invalid, "no board #{slug}: a sub-board's slug is <board>#{sub_separator}<card id>"
+      end
+      raise Invalid, "no board #{slug}: #{parts.first} is not a project of this host" unless @boards.call(parts.first)
+      raise Invalid, "no board #{slug}: card ##{epic_id_of(slug)} was never split" unless @repo.sub_row(slug)
+
+      epic = card(epic_id_of(slug))
+      unless epic && !epic[:archived_at] && epic[:project_slug] == parent_slug(slug)
+        raise Invalid, "no board #{slug}: its epic card ##{epic_id_of(slug)} is gone or archived"
+      end
+      board!(parent_slug(slug)) if sub_slug?(parent_slug(slug))
+    end
+
+    # The host's sub-board shape, validated once: a Board (exactly one done column; a split column in it lets a sub-card be
+    # split again).
+    def sub_board_shape(config)
+      sb = config.sub_boards or return nil
+      Board.new(sb.board, host: config)
+    rescue Invalid => e
+      raise ConfigError, "sub_boards.board: #{e.message}"
+    end
+
+    def split_allowed!(b, c, agent)
+      raise Denied, "card ##{c[:id]} is flagged (needs_operator / blocked_external): resolve that first" if agent && flagged?(c)
+      if agent ? !b.working?(c[:column]) : b.terminal?(c[:column])
+        raise Denied, "card ##{c[:id]} is in #{b.label(c[:column])}: " \
+                      "#{agent ? 'an agent splits a card in a work column' : 'its work is over'}"
+      end
+      raise Invalid, "card ##{c[:id]} is in #{b.label(c[:column])}, the split column already" if b.split?(c[:column])
+    end
+
+    def branch!(v)
+      s = v.to_s.strip
+      ok = !s.empty? && s.length <= MAX_BRANCH && s.match?(SPLIT_BRANCH) && !s.include?("..") && !s.include?("//") &&
+           !s.end_with?("/", ".", ".lock") && !s.include?("/.") && !s.include?("@{")
+      raise Invalid,
+"branch must be a git branch name (letters, digits, . _ / -, at most #{MAX_BRANCH}; got #{v.inspect})" unless ok
+
+      s
     end
 
     def live_session_board?(slug)
@@ -3671,6 +3953,14 @@ module AgentsKanban
 
       pre = @config.session_boards.slug_prefix
       cards.exclude(Sequel.function(:substr, :project_slug, 1, pre.length) => pre)
+    end
+
+    # A card enters the split column only through split! (it makes the sub-board the card waits for): a plain move of the
+    # operator's would leave a card there that nothing ever brings back (an agent is Denied by agent_move_rules!).
+    def into_split!(b, c, column)
+      return unless b.split?(column) && column != c[:column]
+
+      raise Invalid, "use Split into sub-board (kanban_split) to enter #{b.label(column)}"
     end
 
     # Every rule a column change must pass, in order: the agent gates, the workflow, the parent dependency. One place —
@@ -3729,6 +4019,14 @@ module AgentsKanban
       end
       if c[:blocked_at]
         raise Denied, "card ##{c[:id]} is blocked (external): #{c[:blocked_reason]} — kanban_unblock it first"
+      end
+
+      if cfg.split?(column)
+        raise Denied, "agents split a card into a sub-board with kanban_split — never kanban_move into #{cfg.label(column)}"
+      end
+      if cfg.split?(c[:column])
+        raise Denied, "card ##{c[:id]} waits in #{cfg.label(c[:column])} for its sub-board: it comes back by itself when " \
+                      "every sub-card is finished (only the operator moves it out)"
       end
 
       step = cfg.approval_for(c[:column], column)
@@ -4280,8 +4578,10 @@ module AgentsKanban
       holds = gate_holds(list, boards)
       marks = rebase_marks(ids)
       queues = approved_queues(list, boards)
+      subs = sub_board_rollups(list)
       list.each do |c|
         b = boards[c[:project_slug]]
+        c[:sub_board] = subs[sub_slug(c[:project_slug], c[:id])] if sub_boards?
         c[:approved_queue] = queues[c[:id]]
         c[:needs_rebase] = marks[c[:id]]
         c[:gate_hold] = holds[c[:id]]

@@ -59,8 +59,15 @@ class SchemaTest < Minitest::Test
     refute db.schema(t[:board_transitions]).map(&:first).include?(:comment), "v17 has no comment action"
     S.migrate!(db, prefix: p, to: 19)
     refute db.schema(t[:card_activity]).map(&:first).include?(:metrics), "v19 has no comment metrics"
-    S.migrate!(db, prefix: p) # = to: VERSION
+    S.migrate!(db, prefix: p, to: 20)
     assert db.schema(t[:card_activity]).map(&:first).include?(:metrics), "v20 = + card_activity.metrics (card 744)"
+    refute db.schema(t[:cards]).map(&:first).include?(:split_from), "v20 has no split_from"
+    refute db.schema(t[:boards]).map(&:first).include?(:branch), "v20 has no boards.branch"
+    S.migrate!(db, prefix: p) # = to: VERSION
+    assert_equal 21, S::VERSION
+    assert db.schema(t[:cards]).map(&:first).include?(:split_from), "v21 = + cards.split_from"
+    assert db.schema(t[:boards]).map(&:first).include?(:branch), "v21 = + boards.branch"
+    S.migrate!(db, prefix: p) # idempotent
     assert db.schema(t[:board_transitions]).map(&:first).include?(:comment),
            "v18 = + board_transitions.comment"
     assert_equal pw, db.schema(t[:cards]).map(&:first) & pw, "v13 = + the progress watch's stretch on the card"

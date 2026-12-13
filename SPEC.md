@@ -71,6 +71,7 @@ edited per gate in `BoardEditor` ("Requires green CI"; the gate's card then says
 | `review` | listened | a further work column, an agent's or the system's; no watchdog move; review ROUNDS are counted per LOOP column (`review_loop.columns`; Agent review) |
 | `gate` | waiting · listened · operator-only | the card waits for the OPERATOR: agents enter only with `kanban_handoff` (the host's `handoff` requirements); the gate's ONE forward operator exit is an approval step (`gates.approvals`); an agent leaves only along a named agent transition, once approved (Human review, Local deploy check, Awaiting merge, Human Check, Ready to merge) |
 | `done` | operator-only · agents cannot create · finishes · terminal · one · quiet | `dependencies.done`; agents enter only from a gate, approved (a board without a gate: anyone may finish a card) and never leave; keeps owner / assignee as history (Done, Merged) |
+| `split` | not listened · one per board · only on a host with `sub_boards` | the card waits while its SUB-BOARD runs (§ 2c): its owner is kept, nobody is told to work it, no watchdog and no flag reminder touches it; entered only by `Store#split!` (`kanban_split`, `Api#split`), left only by the engine (the sub-board finished) or the operator (a transition out of it `by: operator`); an agent's move in or out, and an agent's create here, is `Denied`; a named workflow edge into or out of it `by: agent\|any` is `Invalid` on save and on load (a fan-out `to: "*"` may name it — the Store refuses the agent's move) |
 | `cancelled` | operator-only · agents cannot create · terminal · one · quiet | stopped: only the operator moves a card in or out; finishes nothing (a child of a cancelled parent still waits); keeps owner / assignee as history (Cancelled) |
 
 `quiet` is a VIEW default, no rule: a column people rarely touch. In the board's **open on click**
@@ -153,7 +154,7 @@ cards returned to the column of their last move into it, flagged; handoff / appr
 `Invalid` names any card or board it cannot place). `Store#board_json(slug)` →
 `{columns, transitions, rules, types, updated_by, updated}`.
 
-### 2b. The host config — `HostConfig` (all keys required; `idle_watch` / `handoff` / `approval` / `owner_sessions` / `review_loop` / `session_boards` may be null)
+### 2b. The host config — `HostConfig` (all keys required; `idle_watch` / `handoff` / `approval` / `owner_sessions` / `review_loop` / `session_boards` / `sub_boards` may be null)
 
 | key | the rule it drives |
 |---|---|
@@ -178,7 +179,57 @@ cards returned to the column of their last move into it, flagged; handoff / appr
 
 `HostConfig#digest` = sha256 of the canonical JSON the client receives (`to_h`); a host may pin it.
 
-## 3. Tables (`Schema`, v20)
+### 2c. Sub-boards — `HostConfig#sub_boards`, `Store#split!`, `kanban_split`
+
+A card too big for one PR is SPLIT into a board of its own; its sub-cards run there, each with the whole board workflow.
+
+- Host key `sub_boards`: `null` (off) or `{separator, board}`. `separator` is `~` (the only one: a project slug never holds it);
+  `board` = the shape `{columns, transitions}` every sub-board is created from, validated as a Board when the Store starts
+  (`ConfigError`). The shipped coding fixture has Backlog, To do, In progress, Agent review, Author, Human review, Awaiting
+  merge, Subtickets, Done, Cancelled: a sub-PR is merged into the epic's branch through the sub-board's own human gate; the
+  gate to Done is an Awaiting merge gate because a gate -> done edge is no approval step (`derive_approvals`).
+- A sub-board's slug is `<parent slug>~<card id>` (nested: `proj~829~901`); card ids stay global. `Store#root_slug(slug)` = the
+  part before the first separator. Its row (`boards`, with `branch`) is made by the first split; it exists while the epic card
+  is live on its parent board (archived / unknown epic or parent -> `Invalid` like an unknown project).
+- `Store#split!(id, by:, branch:, agent:)` -> `{slug, state: created|reopened|split, branch}`. The card must be live (not
+  archived, not on hold, not terminal, not flagged), on a board with a split column, on a project board or a sub-board (never a
+  session board); an agent (`agent: true`) must also own it and be in a work column. The card moves into the split column
+  (`cards.split_from` = the column it left), its approval / gate fields are cleared, an activity line says so. `branch` is a git
+  branch name (letters, digits, `. _ / -`, <= 200, no `..`, no leading `-` / `/`, no trailing `/` / `.lock`). A card already split
+  answers its slug (`split`); a card the operator took out and split again reopens the same board (`reopened`, cards kept).
+  `split!` of a card whose sub-board exists, has cards and has ALL of them finished is `Invalid` ("every card on <slug> is
+  finished: add the new sub-cards there first, then split again"): a sub-board takes cards while its epic is live, so the flow
+  is create, then split; the check runs after a move / archive / hold, never at a split.
+  `Store#move` refuses any entry into a split column, the operator's too (`Invalid`, "use Split into sub-board (kanban_split) to
+  enter <label>"): only `split!` places a card there, so every card in it has a sub-board that brings it back. `kanban_split`
+  (agent) is `Denied` unless the caller is the card's owner session (see the tool). A split whose sub-board slug would be longer
+  than `Schema::SLUG_MAX` (255, the `project_slug` columns) is `Invalid`.
+- Finish: when a sub-board has >= 1 live card and every live card is in a done or cancelled column — after a move, an archive or a
+  hold — the epic returns to `split_from`, `split_from` is cleared, an activity line counts done / cancelled and the epic's owner
+  gets a `sub_board_done` ping. An empty sub-board returns nothing (archiving its last card finishes it: the epic returns); a HELD sub-card is unfinished, an
+  archived one is gone; a card added later splits nothing again. The check never raises inside the sub-card's move / archive /
+  hold: a `split_from` column that no longer exists leaves the epic in the split column with a line on it and a `sub_board_done`
+  ping; a board save / reset that would remove or rename a column a live split card returns to is `Invalid` naming the card.
+- Who may act: everywhere a session's `project_slug` is compared with a card's, the ROOT slug is compared: a session of `g/r`
+  works the cards of `g/r~N`, one of another project is refused. The lead's intake (`adopt_ownerless`), the dispatch list and
+  the watch passes cover the sub-boards of the lead's project. `kanban_spawn` of a sub-board card is LEAD ONLY like any card
+  (the host-proven lead key; the card's root slug must be the lead's project): the epic's owner has no spawn right. `kanban_register` refuses a
+  sub-board slug.
+- Tools / API: `kanban_split(id, branch, tmux_session, author)` (listed only with `sub_boards`; the live `tmux_session` must be the card's owner session and, with an assignee, that session's registered agent = author = assignee, else `Denied` — an author string alone proves nothing) -> `{project, state, branch, card}`;
+  `POST /cards/:id/split {branch}` -> the same (`Api#split`; read-only on a session board); `kanban_board` / `Api#board` of a
+  sub-board carry `epic` `{id, slug, title, column, branch}` and `parents` `[{slug, epic_id, title}]` (root first); a card's JSON
+  carries `split_from` and `sub_board` `{slug, branch, total (held cards included), done, cancelled, held, columns:[{key,label,count}]}` (one grouped query
+  per board). The board's `rules` carry `split_column`.
+- React: the chip "Subtickets done/total" (done + cancelled) and a segmented bar on a split card; the chip links through the
+  host's optional `subBoardHref(slug)` (no port: a plain chip); a board with `epic` shows its breadcrumb, parent card and branch;
+  the card dialog's "Split into sub-board" form calls the optional `api.split(id, branch)` (absent: no button); the form is a
+  full row of the actions grid, its branch field is named by its label, described by the branch rule and marked invalid, and
+  a disabled Split says why. The split column takes no "+ Add a card" (the list menu and the `n` key skip it), draws its dot
+  in the sub-board hue by type (`kb-t-split`; a column with no hue of its own gets a neutral dot), and a sub-card's dialog
+  names its parent card ("Sub-board of #id title", opening that card on the board that holds it through the host's `cardHref`; no port: unlinked) instead of the raw slug. The dialog's
+  chip is a link with an arrow (`Open sub-board`), hover and focus styles, on skin tokens.
+
+## 3. Tables (`Schema`, v21)
 
 `cards` (+ `parent_id`, `metadata` JSON text since v2), `card_activity`, `board_labels`, `checklists`,
 `checklist_items`, `card_pings`, `card_attachments`, `session_dialogs`, `agent_sessions` (v3: `session`, `socket`,
@@ -188,7 +239,7 @@ template; v7 adds `board_columns.hide_after_hours`, null = the type's default; v
 `blocked_author`, `blocked_reason`, `blocked_url`, `flag_reminded_at` (`needs_operator` is `asked_at`) — and
 `review_rounds` (JSON `{review column => entries}`); v9 drops `board_columns.x` / `y` (the editor lays the graph out,
 nothing about it is stored); v10 adds `cards.gate_head` (the approval PR's head the handoff's green answer carried) and
-`cards.gate_state` (the last watch pass's view of the card's gate: `ready` or its hold); v11 adds `boards.archived_at` (a session board hidden after `session_boards.idle_hours` idle, § 2b); v12 adds
+`cards.gate_state` (the last watch pass's view of the card's gate: `ready` or its hold); v21 adds `cards.split_from` (the column a split card came from while it waits in the split column) and `boards.branch` (a sub-board's git branch: what its sub-PRs target, § 2c); v11 adds `boards.archived_at` (a session board hidden after `session_boards.idle_hours` idle, § 2b); v12 adds
 `agent_sessions.lead_id` (the lead registration a session runs under), `needs_lead` (0/1: its type is `under` a lead),
 `lead_key_digest` (a lead's key, SHA-256 hex) and the CHECK `needs_lead = 0 OR lead_id IS NOT NULL`; v13 adds the progress watch's stretch on the card — `cards.progress_at`, `progress_marks` (JSON `{kind => {key, text, at}}`), `progress_pinged_at`, `progress_commented_at`, `progress_stale_at`, `progress_error`; v14 is a data step (no DDL): `cards.metadata.prs` becomes a list (§ 9 v14); v15 adds `cards.on_hold_at` /
 `on_hold_by` (§ 9 v15); v16 adds `board_columns.requires_green_ci` (0/1, null = 0: a gate asks CI only where its board says so, § 2 Green CI — no data step, every gate starts at 0); v17 adds `cards.worker_wait_at` / `worker_wait_told_at` and clears every lead assignee (§ 9 v17); v18 adds `board_transitions.comment` (0/1, null = 0: a comment action, § 2 Comment actions — no data step); v5's `workflows` is carried over and dropped by `BoardRepo#seed!`) — epochs as integers. `migrate!(db, prefix:,
@@ -293,7 +344,8 @@ host's own ledger records each run. Prefix `""` = the unprefixed table names (a 
   board's own workflow has no operator edge for (the workflow is the operator's data: the board editor), a child
   entering a blocked column while its parent is unfinished on a host with `dependencies: true` (the refusal names a
   parent that is archived or in a terminal column that finishes nothing — "never finishes" — and ends "clear the
-  card's parent to end the wait").
+  card's parent to end the wait"), a move into a split column (way out: Split into sub-board — the operator's API `split`; a
+  card in the split column leaves by a drag out, which clears `split_from`).
   An agent is refused the move `from` → `to` of every step ("that is the approval"); `kanban_*` has no approve tool.
 - A gate: an agent enters only with `kanban_handoff` (the gate the card's column has a named agent transition into;
   several → `transition` / `column`; none → `Denied` naming the board's gates) and leaves only along a named (not
@@ -497,6 +549,15 @@ primitives, for a host without its own).
 ## 9. Breaking changes for hosts (config / API)
 
 Newest first; a heading names the `Schema::VERSION` step when the change brought one.
+
+### Schema v21 — sub-boards
+
+- `cards.split_from` (text, null) and `boards.branch` (text, null): § 2c. Both are added by `migrate!(to: 21)` (idempotent).
+- New REQUIRED host key `sub_boards` (`null` = off, the old behaviour); a host adds the key. New column type `split` (a board
+  with one needs `sub_boards`); new MCP tool `kanban_split` (only listed when configured); `Api#split`; card JSON `split_from`,
+  `sub_board`; board JSON `epic`, `parents`; `rules.split_column`. React: optional host port `subBoardHref`, optional
+  `KanbanApi.split`, `ColumnTypeKey` + `"split"`.
+- Rollback: a v20 engine ignores the columns; a stored split column fails its board's validation, so remove it first.
 
 ### Schema v20 — a comment carries its run's metrics
 

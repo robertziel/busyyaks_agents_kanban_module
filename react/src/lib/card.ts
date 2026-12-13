@@ -138,3 +138,25 @@ export function jumpTo(el: HTMLElement): () => void {
   for (const k of JUMP_STOPS) window.addEventListener(k, stop, { capture: true, passive: true });
   return stop;
 }
+
+// The git branch a sub-board's PRs target — the store's rule (Store#branch!): letters, digits, . _ / -, starting with a
+// letter or digit, at most BRANCH_MAX, no "..", "//", "/.", "@{", no trailing "/", "." or ".lock". The server stays the judge.
+export const BRANCH_MAX = 200;
+export function branchOk(v: string): boolean {
+  const s = v.trim();
+  return (
+    s.length > 0 &&
+    s.length <= BRANCH_MAX &&
+    /^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(s) &&
+    !s.includes("..") &&
+    !s.includes("//") &&
+    !s.includes("/.") &&
+    !s.includes("@{") &&
+    !/(\/|\.|\.lock)$/.test(s)
+  );
+}
+
+// The classes that colour a column's dot / rail: its key's hue, and the split column's own (kb-t-split) by type
+export function colClass(key: string, rules: { split_column: string | null }): string {
+  return `kb-c-${key}${rules.split_column === key ? " kb-t-split" : ""}`;
+}

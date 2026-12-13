@@ -6,7 +6,7 @@ module AgentsKanban
   # Column TYPES — what a column DOES, independent of its key or label (Jira's status categories, extended with this
   # engine's gate). A board names a type per column (Board); every rule the engine applies to a column is DERIVED from
   # its type here — one definition per concept, never a column key in code and never a per-column flag list in a
-  # config file. Changing a column's type changes its rules. The set is FIXED (workflow v3): seven categories.
+  # config file. Changing a column's type changes its rules. The set is FIXED: seven categories (v3) + split.
   #
   #   parked     nobody listens; agents may create here, but only the operator moves a card out (an agent
   #              never prioritises nor starts parked work — no workflow edge out of it may name agents, Board refuses
@@ -36,6 +36,13 @@ module AgentsKanban
   # stop counting), singleton (at most one column of the type per board: the rules that need ONE target), quiet (a
   # column people rarely touch: a viewer's board in "open on click" mode shows it as a narrow strip until it is
   # clicked open — a view default only, no rule; card 709: parked, done, cancelled).
+  #
+  #   split      the card was SPLIT into a sub-board of its own (HostConfig#sub_boards, Store#split!): its sub-cards
+  #              run on that board and the card waits here, never stuck in a work column, until every one is finished — the
+  #              engine then moves it back to the column it was split from. Not listened (no idle / progress / worker
+  #              watch, no adoption, no "no listener"), owner kept, at most one per board, only on a host with sub_boards;
+  #              no agent workflow edge in or out (Board refuses one), agents cannot create here; only `kanban_split`
+  #              enters it and only the engine leaves it — the operator's catch-all edge works as everywhere
   #
   # Cross-cutting FLAGS on a card (needs_operator, blocked_external) are not types: a flagged card keeps its column.
   #
@@ -106,6 +113,14 @@ module AgentsKanban
         waiting: false, listened: false, operator_only: true, operator_exit: false,
         agent_no_create: true, finishes: false, terminal: true,
         singleton: true, quiet: true
+      ),
+      Type.new(
+        key: "split", label: "Split", hide_after_hours: 72,
+        summary: "the card was split into a sub-board of its own and waits here until every sub-card is finished: " \
+                 "owner kept, not listened, entered only by kanban_split and left only by the engine (or the operator)",
+        waiting: false, listened: false, operator_only: false, operator_exit: false,
+        agent_no_create: true, finishes: false, terminal: false,
+        singleton: false, quiet: false
       ),
     ].each(&:freeze).freeze
     BY_KEY = ALL.to_h { |t| [t.key, t] }.freeze

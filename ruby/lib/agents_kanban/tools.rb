@@ -51,7 +51,7 @@ module AgentsKanban
                kanban_checklist_add kanban_checklist_rename kanban_checklist_delete kanban_checklist_item_add
                kanban_checklist_item_edit
                kanban_checklist_toggle kanban_checklist_item_delete kanban_attach kanban_attachments kanban_attachment_get
-               kanban_checklist_item_convert kanban_session_board kanban_spawn kanban_assign_worker].freeze
+               kanban_checklist_item_convert kanban_session_board kanban_spawn kanban_assign_worker kanban_split].freeze
 
     def self.handles?(name) = NAMES.include?(name)
 
@@ -500,6 +500,7 @@ module AgentsKanban
                     inputSchema: { type: "object", properties: { id: INT, note: { type: "string" }, author: AUTHOR },
                                    required: %w[id author], }, })
       defs << session_board_definition if host.session_boards
+      defs << split_definition if host.sub_boards
       defs.push(spawn_definition, assign_worker_definition) if host.lead_types.any?
       defs
     end
@@ -515,11 +516,35 @@ module AgentsKanban
                      "started from the Launch bar (you handle no key); any other session is refused. The " \
                      "card must be ownerless or owned by you; the new session owns it from the start (its prompt " \
                      "names it), runs your launcher, and is registered under you. Refused beyond the caps (with who " \
-                     "runs). → {session, agent, launcher, card}.",
+                     "runs). A card on a SUB-BOARD (kanban_split) is spawned for like any card of " \
+                     "the project: its lead only (root project = the lead's project). → {session, agent, launcher, card}.",
         inputSchema: { type: "object",
                        properties: { id: INT, type: { type: "string", enum: under.map(&:key) },
                                      tmux_session: SESSION_ARG, author: AUTHOR, },
                        required: %w[id type tmux_session author], }, }
+    end
+
+    # the worker splits its card into a sub-board. Offered on a host with sub_boards only.
+    def split_definition
+      sb = @config.sub_boards
+      shape = @store.board_of_sub_shape
+      { name: "kanban_split",
+        description: "SPLIT a card you own (tmux_session = its owner session) into a SUB-BOARD of its own, for a plan whose " \
+                     "parts are independent: push " \
+                     "the card's git `branch` first. The sub-board (#{shape.labels.values.join(' → ')}) is created and " \
+                     "the card moves to its board's split column, where it WAITS (never stuck in a work column); its " \
+                     "project is \"<the card's board>#{sb.separator}<card id>\" (returned as `project`). Create the " \
+                     "sub-cards on it with kanban_create(project: <that slug>) — they start in its parked column, only the " \
+                     "operator prioritises them; each sub-card's PR targets `branch` (not the project's main branch), and " \
+                     "after the operator approves it, it is merged INTO `branch`. When every sub-card is done or " \
+                     "cancelled the card comes back by itself to the column it was split from and you carry on (its own " \
+                     "PR from `branch`; you are pinged). A sub-card can be split again. The card must be in a work " \
+                     "column, live, not flagged; a card already split answers its slug. → {project, state: created | " \
+                     "reopened | split, branch, card}.",
+        inputSchema: { type: "object",
+                       properties: { id: INT, author: AUTHOR, tmux_session: SESSION_ARG,
+                                     branch: { type: "string", description: "the card's git branch the sub-PRs target" }, },
+                       required: %w[id branch tmux_session author], }, }
     end
 
     # Card 612: the lead hands a card waiting for a worker to an idle one. Offered on a host with a lead type only.
@@ -565,14 +590,16 @@ module AgentsKanban
 
       cols = @store.board(project[:slug], board: b)
       cols = cols.slice(col) if col
-      out = { project: project[:slug], labels: @store.labels(project[:slug]).map { |l| @store.label_json(l) },
+      labels = @store.labels(project[:slug]).map { |l| @store.label_json(l) }
+      out = { project: project[:slug], **@store.sub_board_info(project[:slug]), labels: labels,
               columns: cols.map do |k, cs|
                 { column: k, label: b.label(k), type: b.type_of(k).key, operator_only: b.operator_only.include?(k),
                   cards: cs.map { |c| row(c) }, }
               end, config: @config.to_h, board: @store.board_json(project[:slug], board: b), }
       out[:archived] = @store.archived(project[:slug], with_held: false).map { |c| row(c) } if archived
       # a session board has no repo: no Backlog.md to read
-      out[:backlog_md] = BacklogMd.json(@store.session_slug?(project[:slug]) ? nil : @backlog&.call(project, b), column: col)
+      no_repo = @store.session_slug?(project[:slug]) || @store.sub_slug?(project[:slug])
+      out[:backlog_md] = BacklogMd.json(no_repo ? nil : @backlog&.call(project, b), column: col)
       out
     end
 
@@ -611,6 +638,8 @@ module AgentsKanban
                            priority: a["priority"], due: a["due"], parent: a["parent"], metadata: a["metadata"])
         dump(row(@store.card(id)))
       when "kanban_register"
+        raise Invalid, "register for the project, not for its sub-board #{a['project']}" if @store.sub_slug?(a["project"].to_s)
+
         p = project!(a)
         session = live_session!(a)
         @store.not_registered!(session)
@@ -676,6 +705,14 @@ module AgentsKanban
         session = live_session!(a)
         dump(row(@store.claim(id, assignee: who, session: session)))
       when "kanban_spawn" then spawn(a)
+      when "kanban_split"
+        raise Invalid, "sub-boards are off on this host (sub_boards: null)" unless @store.sub_boards?
+
+        id = int!(a, "id")
+        owns_card!(@store.card!(id), a)
+        out = @store.split!(id, by: str!(a, "author"), branch: a["branch"], agent: true)
+        dump(project: out[:slug], state: out[:state], branch: out[:branch],
+             card: row(@store.card(id)).slice(:id, :title, :column, :column_label, :url))
       when "kanban_assign_worker"
         raise ArgumentError, "Tools needs a launcher: port for kanban_assign_worker" unless @launcher
 
@@ -694,7 +731,9 @@ module AgentsKanban
     def dispatch_json(slug, cards)
       waiting = cards.select { |c| c[:waiting_for_worker] }.map { |c| c[:id] }
       live = @sessions.call
-      lead = @config.lead_types.lazy.map { |t| @store.running_lead(t.key, slug, live: live, grace: @grace) }.find(&:itself)
+      lead = @config.lead_types.lazy.map do |t|
+        @store.running_lead(t.key, @store.root_slug(slug), live: live, grace: @grace)
+      end.find(&:itself)
       rows = lead ? @store.idle_workers(lead, live: live) : []
       idle = rows.map { |r| { session: r[:session], agent: r[:agent_name], type: r[:type_key] } }
       { waiting_for_worker: waiting, lead: lead&.dig(:session), idle_workers: idle }
@@ -710,17 +749,19 @@ module AgentsKanban
       raise ArgumentError, "Tools needs a launcher: port for kanban_spawn" unless @launcher
 
       session = live_session!(a)
-      lead = host_lead!(session)
       c = @store.card!(int!(a, "id"))
-      raise Denied, "card ##{c[:id]} is on #{c[:project_slug]}, not on #{lead[:project_slug]} (your board)" \
-        unless c[:project_slug] == lead[:project_slug]
+      root = @store.root_slug(c[:project_slug])
+      lead = host_lead!(session)
+      unless root == lead[:project_slug]
+        raise Denied, "card ##{c[:id]} is on #{c[:project_slug]}, not on #{lead[:project_slug]} (your board)"
+      end
       @store.parked_work!(@store.board_of(c[:project_slug]), c, "spawns for") # before the host is asked
       t = @config.agent_type(str!(a, "type"))
       raise Invalid, "agent type #{t.key} is not under #{lead[:type_key]}" unless t.under == lead[:type_key]
       unless c[:owner_session].nil? || c[:owner_session] == session
         raise Denied, "card ##{c[:id]} is owned by #{c[:owner_session]} — a lead spawns only for its own or ownerless cards"
       end
-      p = @projects.call(c[:project_slug]) || raise(Invalid, "no project #{c[:project_slug]}")
+      p = @projects.call(root) || raise(Invalid, "no project #{root}")
       out = Team.new(store: @store, launcher: @launcher, sessions: @sessions, grace: @grace)
                 .start(project: p, type: t.key, by: str!(a, "author"), lead: lead, for_cards: [c[:id]],
                        from_owner: c[:owner_session])
@@ -774,7 +815,7 @@ module AgentsKanban
       row = if has_b64
               @attachments.add_base64(card[:id], filename: name, data: a["content_base64"], by: by)
             else
-              @attachments.add_project_file(card[:id], project: @projects.call(card[:project_slug]),
+              @attachments.add_project_file(card[:id], project: @projects.call(@store.root_slug(card[:project_slug])),
                                                        project_path: a["project_path"], filename: name, by: by)
             end
       comment_id = nil
@@ -876,6 +917,20 @@ module AgentsKanban
       raise Invalid, "cannot verify tmux sessions: #{e.message} — try again when the launcher is up"
     end
 
+    # The caller owns the card: its LIVE tmux session (tmux_session, checked like every session-bound tool) is the
+    # card's owner session, and when the card has an assignee, that session's open registration is that agent — the
+    # free-text author alone proves nothing. Anyone else is refused: a stranger does not split another's card.
+    def owns_card!(c, a)
+      session = live_session!(a)
+      reg = @store.open_session(session)
+      owner = c[:owner_session] == session
+      agent = c[:assignee].nil? || (reg && reg[:agent_name] == c[:assignee] && c[:assignee] == a["author"].to_s)
+      return if owner && agent
+
+      raise Denied, "card ##{c[:id]} is not yours (assignee #{c[:assignee].inspect}, owner #{c[:owner_session].inspect}): " \
+                    "only its owner session splits it"
+    end
+
     # The session a created card is owned by: tmux_session (verified live), else the open registration whose agent
     # name (or session name) is the author. Neither → refused: an agent-made card is never ownerless.
     def owner_session!(a)
@@ -893,8 +948,17 @@ module AgentsKanban
     def project!(a)
       slug = str!(a, "project")
       return { slug: slug, path: nil } if @store.session_slug?(slug) # session_guard! checked the caller already
+      return sub_project!(slug) if @store.sub_slug?(slug)
 
       @projects.call(slug) || raise(Invalid, "no project #{a['project']}")
+    end
+
+    # A sub-board is its root project's (repo, links) under its own slug: the project hash of the root with
+    # `slug` = the sub-board's. Refused unless the sub-board exists and its epic is live.
+    def sub_project!(slug)
+      @store.board_exists!(slug)
+      root = @projects.call(@store.root_slug(slug)) || raise(Invalid, "no project #{@store.root_slug(slug)}")
+      root.merge(slug: slug)
     end
 
     # A session board belongs to ONE session: every tool that names it (project) or one of its cards, comments,

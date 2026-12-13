@@ -83,6 +83,7 @@ const TYPE_ICON: Record<ColumnTypeKey, string> = {
   gate: "M8 1.8l5.2 2v3.9c0 3.2-2.2 5.5-5.2 6.5-3-1-5.2-3.3-5.2-6.5v-3.9z M5.6 8l1.7 1.7 3.1-3.4",
   done: "M8 1.8a6.2 6.2 0 1 0 0.01 0z M5.2 8.2l1.9 1.9 3.7-4",
   cancelled: "M8 1.8a6.2 6.2 0 1 0 0.01 0z M5.8 5.8l4.4 4.4 M10.2 5.8l-4.4 4.4",
+  split: "M8 13.5V8 M8 8L3.5 3.5 M8 8l4.5-4.5",
 };
 // a question mark: the glyph of a type the editor has no icon for
 export const UNKNOWN_ICON = "M5.8 6a2.2 2.2 0 1 1 3.2 2c-.7.4-1 .9-1 1.6 M8 12.2v.1";

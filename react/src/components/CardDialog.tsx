@@ -20,7 +20,16 @@ import { colLabel as labelOf, useFaceType, useKanbanHost } from "../host";
 import { t, tx } from "../i18n/card";
 import { commentOf, dragHasFiles, eventFiles, filesOf, formatBytes, newestFirst } from "../lib/attachments";
 import { dueLabel, dueState, fromLocalInput, ownerSessionAllowed, toLocalInput } from "../lib/board";
-import { activityAnchor, activityAnchorId, jumpNeedsDetails, jumpTo, SPOKEN } from "../lib/card";
+import {
+  activityAnchor,
+  activityAnchorId,
+  BRANCH_MAX,
+  branchOk,
+  colClass,
+  jumpNeedsDetails,
+  jumpTo,
+  SPOKEN,
+} from "../lib/card";
 import { refreshOrThrow, useFetch } from "../lib/fetch";
 import { useNowMs } from "../lib/now";
 import { isoAt } from "../lib/format";
@@ -33,6 +42,8 @@ import type {
   Attachment,
   BoardData,
   BoardLabel,
+  BoardRules,
+  Card,
   CardData,
   CardFull,
   CardLink,
@@ -40,7 +51,7 @@ import type {
   MentionPart,
   PresentAgent,
 } from "../types";
-import { AgentLinks, Avatar, ErrorState, Html, Loading } from "./Bits";
+import { AgentLinks, Avatar, ErrorState, Html, Loading, SubChip } from "./Bits";
 import { AgentsAtWork } from "./Faces";
 import { CardLinks } from "./CardLinkRow";
 import { KbIcon, type IconName } from "./KbIcon";
@@ -231,7 +242,17 @@ function CardDetail({
   dictateComment: MutableRefObject<DictateHandle | null>;
   onDictating: (field: DictatingField, stop: (() => void) | null) => void; // a field dictates: how to stop it (null: none)
 }) {
-  const { api, me, config, board: shape, cardTerminals, prPreview, dictation } = useKanbanHost();
+  const {
+    api,
+    me,
+    config,
+    board: shape,
+    cardTerminals,
+    prPreview,
+    dictation,
+    subBoardHref,
+    cardHref,
+  } = useKanbanHost();
   const colLabel = (k: string) => labelOf(shape, k);
   const [sendKey] = useSendKey();
   const mac = isMac(navigator.platform);
@@ -263,6 +284,10 @@ function CardDetail({
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
+  // the epic card this sub-board was split from, on the board that holds it (the last ancestor): the host's card-link port
+  const parentBoard = board.parents?.[board.parents.length - 1];
+  const epicHref = parentBoard && board.epic && cardHref ? cardHref(parentBoard.slug, board.epic.id) : null;
+  const [splitBranch, setSplitBranch] = useState<string | null>(null); // the Split form: null = closed, else the branch typed
   const [delivered, setDelivered] = useState<string | null>(null); // the last comment's `delivered`: who it pinged, or why nobody
   // live: comments, checklist ticks and moves by agents appear while the card is open, also while you type a
   // comment (drafts are local state, a refresh never touches them). Paused only while a save is in flight.
@@ -570,12 +595,23 @@ function CardDetail({
       )}
       {c.cover && <div className={`kb-cover lc-${c.cover}`} aria-hidden="true" />}
       <header className="kb-dhead">
-        <span className={`kb-pill kb-c-${c.column}`}>
+        <span className={`kb-pill ${colClass(c.column, shape.rules)}`}>
           <i />
           {colLabel(c.column)}
         </span>
         <span className="mono muted">#{id}</span>
-        {projectHref ? (
+        {board.epic ? (
+          // a sub-board's card: the parent card it was split from, not the raw "<parent>~<id>" slug
+          epicHref ? (
+            <a href={epicHref} className="muted kb-dhead-epic" onClick={onClose}>
+              {t("dialog.subOf", { id: board.epic.id, title: board.epic.title })}
+            </a>
+          ) : (
+            <span className="muted kb-dhead-epic">
+              {t("dialog.subOf", { id: board.epic.id, title: board.epic.title })}
+            </span>
+          )
+        ) : projectHref ? (
           <a href={projectHref} className="muted" onClick={onClose}>
             {slug}
           </a>
@@ -588,6 +624,7 @@ function CardDetail({
             {t("dialog.holdAt", { at: isoAt(c.on_hold.at) })}
           </span>
         )}
+        {c.sub_board && <SubChip sub={c.sub_board} href={subBoardHref ? subBoardHref(c.sub_board.slug) : null} />}
         <span className="spacer" />
         <button type="button" className="btn small" onClick={onClose} aria-label={t("dialog.close")}>
           ✕
@@ -1347,6 +1384,55 @@ function CardDetail({
                 }}
               />
             )}
+            {api.split && shape.rules.split_column && canSplit(c, shape.rules) && (
+              <>
+                <SideBtn
+                  icon="split"
+                  label={t("side.split")}
+                  on={splitBranch !== null}
+                  onClick={() => setSplitBranch(splitBranch === null ? "" : null)}
+                />
+                {splitBranch !== null && (
+                  <form
+                    className="kb-side-field kb-split-form"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const split = api.split;
+                      if (split) void run(() => split(id, splitBranch.trim())).then((ok) => ok && setSplitBranch(null));
+                    }}
+                  >
+                    <label htmlFor={`kb-split-${id}`}>{t("side.splitBranch")}</label>
+                    <div className="kb-split-row">
+                      <input
+                        id={`kb-split-${id}`}
+                        className="kb-split-input"
+                        value={splitBranch}
+                        placeholder={t("side.splitPlaceholder")}
+                        disabled={busy}
+                        autoComplete="off"
+                        aria-invalid={splitBranch.trim() !== "" && !branchOk(splitBranch)}
+                        aria-describedby={`kb-split-rule-${id}`}
+                        onChange={(e) => setSplitBranch(e.target.value)}
+                      />
+                      <button
+                        type="submit"
+                        className="btn small"
+                        disabled={busy || !branchOk(splitBranch)}
+                        title={branchOk(splitBranch) ? undefined : t("side.splitRule", { max: BRANCH_MAX })}
+                      >
+                        {t("side.splitGo")}
+                      </button>
+                    </div>
+                    <p
+                      id={`kb-split-rule-${id}`}
+                      className={`kb-split-rule${splitBranch.trim() !== "" && !branchOk(splitBranch) ? " bad" : ""}`}
+                    >
+                      {t("side.splitRule", { max: BRANCH_MAX })}
+                    </p>
+                  </form>
+                )}
+              </>
+            )}
             {(c.parent || c.children > 0) && (
               <p className="kb-side-meta muted kb-deps">
                 {c.parent && (
@@ -1728,6 +1814,12 @@ function Lightbox({
 
 /** how far a finger travels across the lightbox before it counts as a swipe to the next / previous one */
 const SWIPE_PX = 48;
+
+// The operator may split a live card that is not waiting in the split column and not finished (a card whose sub-board
+// came back splits again = reopens it; the engine refuses the rest)
+function canSplit(c: Pick<Card, "archived" | "on_hold" | "column">, rules: BoardRules): boolean {
+  return !c.archived && !c.on_hold && !rules.terminal.includes(c.column) && c.column !== rules.split_column;
+}
 
 function SideBtn({ icon, label, on, onClick }: { icon: IconName; label: string; on?: boolean; onClick: () => void }) {
   return (

@@ -220,7 +220,7 @@ function PeekBody({ id, read }: { id: number; read: Read }) {
         <b className="kb-peek-title">{c.title}</b>
       </header>
       <p className="kb-peek-meta">
-        <span className={`kb-pill kb-c-${c.column}`}>
+        <span className={`kb-pill kb-c-${c.column}${c.split_from ? " kb-t-split" : ""}`}>
           <i />
           {c.column_label ?? c.column}
         </span>

@@ -25,6 +25,9 @@ export type KanbanHostValue = {
   navigate: ((path: string) => void) | null;
   // the host's URL that opens a card on a board (the card dialog's "card #N" chips, the archived list)
   cardHref: ((slug: string, id: number) => string) | null;
+  // the host's URL of a sub-board: the rollup chip and the breadcrumb link there; null = the host has no page
+  // for one: the chip is plain text, the breadcrumb names its boards without links
+  subBoardHref: ((slug: string) => string) | null;
   // speech to text for the comment box (the mic button, its shortcut); null = the host offers none: no mic is shown
   dictation: DictationApi | null;
   // the card dialog's Terminals section: what the host renders for a card's agent sessions (live terminals); null = the

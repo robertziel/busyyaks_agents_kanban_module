@@ -72,7 +72,7 @@ module AgentsKanban
   class HostConfig
     KEYS = %w[priorities label_colors system_author attachment_url_prefix launchers agent_types concurrency owner_sessions
               table_prefix theme idle_watch progress_watch worker_watch handoff dependencies session_dialogs flags review_loop
-              session_boards face_roles avatar_url].freeze
+              session_boards sub_boards face_roles avatar_url].freeze
     # Keys a host config had before lead-first boards: refused with what replaced them, never read.
     REMOVED_AGENT_TYPE_KEYS = {
       "spawns_for" => "the engine spawns nobody (lead-first boards) — the lead takes ownerless work " \
@@ -169,6 +169,15 @@ module AgentsKanban
     SESSION_BOARD_KEYS = %w[slug_prefix idle_hours board].freeze
     SESSION_BOARD_PREFIX = /\A[a-z][a-z0-9_-]{0,30}:\z/
     SessionBoards = Struct.new(:slug_prefix, :idle_hours, :board, keyword_init: true)
+    # sub_boards: a card can be SPLIT into a sub-board of its own (Store#split!): its sub-cards run there
+    # through the short workflow `board`, the card waits in its board's split column meanwhile and comes back when every
+    # sub-card is finished. The sub-board's slug is the parent board's slug + separator + the card's id
+    # ("proj~829", nested "proj~829~901"); `separator` is one character of SUB_BOARD_SEPARATORS — one the host's project
+    # slugs never contain; `board` = its shape (columns + transitions, validated as a Board by the Store, exactly one
+    # done column; a split column in it is what lets a sub-card be split again). null = no sub-boards.
+    SUB_BOARD_KEYS = %w[separator board].freeze
+    SUB_BOARD_SEPARATORS = %w[~].freeze
+    SubBoards = Struct.new(:separator, :board, keyword_init: true)
     # face_roles: the colour of a face whose name no session registered (a subagent writes under its own name, e.g.
     # "reviewer-<agent>"): {role => [name globs]} — a name matching a role's glob wears that role's colour
     # (--ak-face-type-<role>), as a registered agent wears its type's; first role in order wins; no match = no colour of
@@ -183,7 +192,7 @@ module AgentsKanban
 
     attr_reader :priorities, :label_colors, :system_author, :attachment_url_prefix, :launchers, :agent_types, :concurrency,
                 :owner_sessions, :table_prefix, :theme, :idle_watch, :progress_watch, :worker_watch, :handoff, :dependencies,
-                :session_dialogs, :flags, :review_loop, :session_boards, :face_roles, :avatar_url, :raw
+                :session_dialogs, :flags, :review_loop, :session_boards, :sub_boards, :face_roles, :avatar_url, :raw
 
     def self.load(path)
       raise ConfigError, "host config not found: #{path}" unless File.file?(path)
@@ -241,6 +250,7 @@ module AgentsKanban
       @flags = parse_flags(hash["flags"])
       @review_loop = hash["review_loop"] && parse_review_loop(hash["review_loop"])
       @session_boards = hash["session_boards"] && parse_session_boards(hash["session_boards"])
+      @sub_boards = hash["sub_boards"] && parse_sub_boards(hash["sub_boards"])
       @face_roles = hash["face_roles"] && parse_face_roles(hash["face_roles"])
       @avatar_url = hash["avatar_url"]
       unless @avatar_url.nil? || (@avatar_url.is_a?(String) && @avatar_url.match?(AVATAR_URL))
@@ -452,6 +462,21 @@ module AgentsKanban
       end
 
       SessionBoards.new(slug_prefix: prefix, idle_hours: h, board: board).freeze
+    end
+
+    def parse_sub_boards(v)
+      shape!(v, SUB_BOARD_KEYS, "sub_boards")
+      sep = v["separator"]
+      unless SUB_BOARD_SEPARATORS.include?(sep)
+        raise ConfigError, "sub_boards.separator must be one of #{SUB_BOARD_SEPARATORS.map(&:inspect).join(', ')} " \
+                           "(a character no project slug contains; got #{sep.inspect})"
+      end
+      board = v["board"]
+      unless board.is_a?(Hash) && board.key?("columns") && board.key?("transitions")
+        raise ConfigError, "sub_boards.board must be a board {columns, transitions}"
+      end
+
+      SubBoards.new(separator: sep, board: board).freeze
     end
 
     def parse_theme(v)
