@@ -25,6 +25,7 @@ code disagree, `ruby/` + `fixtures/` win and the fix starts there.
 | live agent line | — | optional `api.sessionsLive(id)` → `{sessions: {name → SessionLive}}` (react/src/types.ts): what the card's agent sessions do now — `state`, and while working `phase` (thinking · tool · writing · subagents · background), `elapsed_s`, `tokens`, `tool`, the `card` a comment tool writes on, `subagents`, `background` (optional: the background work a `background` phase waits on, e.g. `1 monitor`), `agents` (optional: its running subagents, `SubagentLive` `{name, description, elapsed_s, tokens}` each — `[]` = none run, absent / null = not read); a field the host cannot read is null. The open card dialog polls it every 3 s (`useLivePoll`); absent = no live line |
 | board working glow | — | optional `api.boardLive(slug)` → `{sessions: {name → SessionLive}}` (`BoardLive`: no `present` — who is at work on a card is `boardPresence`), ONE answer for the whole board (at least each card's owner session): the board polls it every 3 s (`useLivePoll`); a card whose owner session is `working` with a `phase` glows blue (`.kb-card.agent-working`, token `--ak-working`), and every card with an owner session and an assignee carries a tag beside the assignee's face saying what that session does now (`.kb-owner-status`, `lib/agentLive.ts` `ownerStatus`: the phase / tool + elapsed · `needs you` · while idle what the card waits for — `waiting for your answer` / `waiting for CI` (`gate_hold`) / `blocked externally` / `waiting for you` — else `idle` / `finished` · `unknown` · `not running` when the session is missing from the answer; none for a card waiting for a worker, in a done / cancelled column, or while the poll fails); the answer is keyed on the slug (a board switch drops it at once) and dropped after 2 polls with no newer one ("live state unknown"); absent = no glow, no tag |
 | checkout (git) | `git:` on `CardLinks.build` (required, no default — the engine runs no git): `branches(project)` → Set of branch names (local + remote-tracking, remote dropped), `default_ref(project)` → the checked-out branch ("HEAD" when detached / unborn), `files_at(project, refs, files)` → `{file => first ref that has it}` (paths with `..` are never asked); a port that cannot read the checkout raises | — |
+| git host web URLs | optional `web:` on `CardLinks.build` and `CardLinks::Refs` (default: GitHub's, `CardLinks::Github`): `repo_url(remote)` → the repo's web URL or nil, `commit_url(remote, sha)`, `branch_url(repo, encoded_branch)`, `blob_url(repo, ref, path, project)` (nil = no file link: ref is "HEAD" on a detached or unborn checkout, which the project says), `pr_segment(repo)` (the PR path word: "pull" GitHub, "pulls" Gitea), `pr_repo?(repo)` (may a bare "PR #N" link to the repo of the card's pr_url: the port knows github.com / its own hosts only, so an agent-set pr_url never points them elsewhere) — a host with other git hosts passes one object that answers per remote's host | — |
 | navigation | `card_path:` on `CardLinks::Refs`; `card_url: ->(slug, id) { absolute URL }` on Tools (required): every card a tool returns carries it as `url` | `navigate`, `projectHref`, `cardHref` props; `view` / `onView` own the URL |
 | PR roles | `prs:` on Store (**required**, `ArgumentError` without it; a host whose cards carry no PRs answers `{}`): `pr_roles(card)` → `{role => {repos: ["owner/name", …] \| nil, required: bool, error: nil \| "why"}}` (`repos` = every repo a PR of that role may be on — a card may change several repos, e.g. a host and an engine it vendors; `nil` = any; `error` = the role takes no PR now: an assignment under it is refused with it) (raises `Delivery::Unavailable` with the reason when the host cannot say) — the roles `kanban_pr_assign` takes on that card, and the ones an agent must have at least one PR of before it moves the card out of a working column into review / a gate / done | `CardLink.group` (a sub-section of the rail: a PR's role) |
 | launch plan | `AgentsKanban::Launch.plan(config, type:, session:, slug:, launcher:, cards:)` → `{argv, agent, prompt_template, vars, model}`; `Launch.render` | — |
@@ -50,6 +51,8 @@ Optional on input (absent = the type's default: `done` 24, `parked` 168, every o
 order is "Last modified" (`updated` desc), drawn in day groups (Today / Yesterday / a date); a filter shows folded
 matches too.
 
+**Required CI checks** (`ci_required`; the board's third, optional top-level key): `{repo => [check names]}` — the status contexts / check runs that gate each repo's PR (`owner/name`, or `host/owner/name` on another git host; a `github.com` host is refused; repo names case-insensitive, the spelling written is kept; each list non-empty, unique, every name one line with no surrounding space — a name may hold commas, slashes, brackets and spaces, `CI / Tests (linux, arm64)`). ONE parser: `CiRequired.parse!` (`ci_required.rb`, stdlib only, loadable without any gem; `CiRequired.lookup(map, repo)`). Absent / `{}` = none; `Board#to_h` carries the key only when non-empty (a board without it stays byte-identical), `Board#ci_required` / `#ci_required_for(repo)` read it, `BoardRepo#json` / `Api#board_shape` return it always (`ci_required`, `{}` = none) and `Api#board_shape_save` takes it. Stored in `boards.ci_required` (Schema v23, JSON text, null = none). A save replaces the whole board: one WITHOUT the key clears the stored checks. The engine only STORES and validates it: which checks a host's CI port reads is the host's. **On save only**: `Store#board_save` refuses a board with a `requires_green_ci` gate and no `ci_required` (`column <keys>: requires_green_ci needs ci_required — the checks that gate each repo's PR ({repo => [check names]}); the board names none`); a stored board without it still LOADS (an upgrade must not break every gated board) and its gate answers through the ci port. The TEMPLATE never carries one (refused on save as the template and by `seed!`); `reset` to the template KEEPS the project's own; every rebuild of a board from rows (`rename_columns!`, `migrate_v3!`) keeps it. Edited in `BoardEditor` ("Required CI checks": a row per repo, its checks one per line); a row with no repo, a repo of no `owner/name` or `host/owner/name` shape, a repeated repo, no check or a repeated check is marked at its field and not sent (the editor tests the plain shape only: the grammar stays `CiRequired`'s, its refusal shown in the banner).
+
 **Green CI** (`requires_green_ci`, a GATE column's own setting — was the host config's
 `approval.requires_green_ci`): `true` = the approval step leaving this gate (`Board#approvals`, `from` = the gate) asks
 the host's `ci:` port before it approves, and a `kanban_handoff` into the gate asks it before anything is written (both
@@ -57,7 +60,7 @@ below, host config `approval` row → "the green-CI gate"); the prefetch, the ga
 button exist only for such a gate. Optional on input, **absent = `false` = CI is never asked there** (the default: a
 board asks CI only where its workflow says so); `true` on a column of any other type is refused; `to_h` carries it only
 when `true`; `rules.green_ci` = the gated columns; stored in `board_columns.requires_green_ci` (Schema v16, 0/1);
-edited per gate in `BoardEditor` ("Requires green CI"; the gate's card then says "waits for you · CI"). A Store with no
+edited per gate in `BoardEditor` ("Requires green CI"; the gate's card then says "waits for you · CI"). A board with such a gate also names its **required CI checks** (`ci_required`, below): `Store#board_save` refuses one that names none. A Store with no
 `ci:` port answering `approval_checks` refuses to save a board that sets it (`Store#board_save`), and raises
 `ConfigError` if a stored one asks it. How to set one up: README § Use case: a gate that waits for green CI.
 
@@ -242,7 +245,7 @@ nothing about it is stored); v10 adds `cards.gate_head` (the approval PR's head 
 `cards.gate_state` (the last watch pass's view of the card's gate: `ready` or its hold); v21 adds `cards.split_from` (the column a split card came from while it waits in the split column) and `boards.branch` (a sub-board's git branch: what its sub-PRs target, § 2c); v11 adds `boards.archived_at` (a session board hidden after `session_boards.idle_hours` idle, § 2b); v12 adds
 `agent_sessions.lead_id` (the lead registration a session runs under), `needs_lead` (0/1: its type is `under` a lead),
 `lead_key_digest` (a lead's key, SHA-256 hex) and the CHECK `needs_lead = 0 OR lead_id IS NOT NULL`; v13 adds the progress watch's stretch on the card — `cards.progress_at`, `progress_marks` (JSON `{kind => {key, text, at}}`), `progress_pinged_at`, `progress_commented_at`, `progress_stale_at`, `progress_error`; v14 is a data step (no DDL): `cards.metadata.prs` becomes a list (§ 9 v14); v15 adds `cards.on_hold_at` /
-`on_hold_by` (§ 9 v15); v16 adds `board_columns.requires_green_ci` (0/1, null = 0: a gate asks CI only where its board says so, § 2 Green CI — no data step, every gate starts at 0); v17 adds `cards.worker_wait_at` / `worker_wait_told_at` and clears every lead assignee (§ 9 v17); v18 adds `board_transitions.comment` (0/1, null = 0: a comment action, § 2 Comment actions — no data step); v5's `workflows` is carried over and dropped by `BoardRepo#seed!`) — epochs as integers. `migrate!(db, prefix:,
+`on_hold_by` (§ 9 v15); v16 adds `board_columns.requires_green_ci` (0/1, null = 0: a gate asks CI only where its board says so, § 2 Green CI — no data step, every gate starts at 0); v17 adds `cards.worker_wait_at` / `worker_wait_told_at` and clears every lead assignee (§ 9 v17); v23 adds `boards.ci_required` (JSON text, null = none: the board's required CI checks, § 2 — no data step); v18 adds `board_transitions.comment` (0/1, null = 0: a comment action, § 2 Comment actions — no data step); v5's `workflows` is carried over and dropped by `BoardRepo#seed!`) — epochs as integers. `migrate!(db, prefix:,
 to: VERSION)`: a host migration is PINNED to the step it introduced (`to: 5` still creates `workflows`, `to: 6` the
 boards tables), so a fresh DB replays the host's migrations step by step and a rollback lands on that version's shape, JSON as text, done flags 0/1, portable DDL (`text: true` where > 255 chars may occur). `migrate!` is idempotent by introspection; the
 host's own ledger records each run. Prefix `""` = the unprefixed table names (a host whose tables already carry them needs no data move).
@@ -424,8 +427,11 @@ host's own ledger records each run. Prefix `""` = the unprefixed table names (a 
   Only on the board that session is registered for: a card it creates on ANOTHER project's board is ownerless (the
   creator is `created_by` only; that project's intake and sessions take it), and `Store#claim` refuses a session
   registered for another project. An unregistered session cannot be checked.
-- PR references (`PR #N`, `pull/N`) resolve against the handoff `pr_url`'s repo, else the host's `project[:remote]` —
+- PR references (`PR #N`, `pull/N`) resolve against the handoff `pr_url`'s repo (GitHub or Gitea; the link keeps that
+  URL's path word, `pull` or `pulls`), else the host's `project[:remote]` —
   which the host sets to the repo the work is PUSHED to (e.g. the branch's push remote), not necessarily origin.
+- Link chips for a URL written out in text (`CardLinks.linkify`, `github_url_chip`) stay GitHub's: a Gitea PR URL in
+  prose is a plain link. The `unassigned_pr_mentions` report reads both URL forms.
 - **Progress watch** (`progress_watch.stale_minutes` = N; `Store#progress_watch_pass`, Notifier watch step 3e — the
   watchers beside the watchdog, the flag reminders, the idle watch and the PR watch): every unarchived project card in a
   `working` or `review` column that is not flagged. Progress = its newest activity entry of the kinds `comment`, `move`,
@@ -570,6 +576,18 @@ primitives, for a host without its own).
 
 Newest first; a heading names the `Schema::VERSION` step when the change brought one.
 
+### Schema v23 — a board names its required CI checks
+
+- `boards.ci_required` (text JSON `{repo => [checks]}`, null = none): the checks that gate each repo's PR, stored with
+  the board (§ 2 Required CI checks). No data step: every board starts with none. `Board` takes an optional
+  `ci_required` key (`Board::OPTIONAL_KEYS`); `BoardRepo#write` on a table before v23 stores the board without it.
+- v22 is not used by this version: the number stays reserved and `migrate!(to: 22)` changes nothing.
+- `Store#board_save` refuses a board with a `requires_green_ci` gate and no `ci_required`; a stored one still loads.
+  `BoardRepo#reset` keeps the project's own; the template carries none.
+- A host that kept the checks in its own config (busyyaks: `ci.required`) moves them into each project's board and
+  drops its key — the engine reads none of it.
+- Rollback: an engine before v23 ignores the column (and refuses a board file that carries the key).
+
 ### Schema v21 — sub-boards
 
 - `cards.split_from` (text, null) and `boards.branch` (text, null): § 2c. Both are added by `migrate!(to: 21)` (idempotent).
@@ -683,7 +701,11 @@ Newest first; a heading names the `Schema::VERSION` step when the change brought
   assigns it to its card. The card's metadata `prs` is a **list** `[{url, repo, number, role, by, at}]` (oldest first),
   any number per role and per repo; assigning ADDS — the same URL under the same role (any case) is a no-op, nothing is
   replaced or dropped. Logged as an `update` line `PR <role>: <url>`. `pr_url` must be
-  `https://github.com/<owner>/<repo>/pull/<n>`, `role` a lowercase word (`a-z 0-9 _ -`, ≤ 32). The MCP `instructions`
+  `https://github.com/<owner>/<repo>/pull/<n>` (GitHub) or `https://<host>/<owner>/<repo>/pulls/<n>` (Gitea; `/pull/<n>`
+  is read on a non-GitHub host too; `<host>` a DNS name with an optional `:port`; no userinfo, query or fragment). A
+  PR's **repo id** (the entry's `repo`, and what the `prs:` port's `repos` hold) is `owner/name` on github.com and
+  `<host>/owner/name` (host lowercase) on any other host; a PR on a host no role lists is refused by the role check.
+  One PR (same number, either path word) still belongs to one card. `role` a lowercase word (`a-z 0-9 _ -`, ≤ 32). The MCP `instructions`
   tell agents to assign every PR, on every repo the card changes, at once. A host reads a card's PRs from this list only,
   never from branch names or PR numbers in text.
 - Refused (`Invalid`), nothing written: a role the `prs:` port does not list for the card ("role … is not one this
@@ -734,7 +756,7 @@ Newest first; a heading names the `Schema::VERSION` step when the change brought
   done → the card reloads and the focus goes to the rail. No browser prompt / confirm. No `prUnassign` on the port =
   no action. `CardLinks`' `onUnassign(link, reason)` resolves to `null` (done) or the refusal's text.
 - React: a PR row — `CardLink.state` (`open | draft | merged | closed | checking | unknown`: the row's glyph and colour),
-  `title` (null / absent = not read: the label alone), `provider` (`github | gitlab`: its logo, a compact button that
+  `title` (null / absent = not read: the label alone), `provider` (`github | gitea | gitlab`: its logo, a compact button that
   opens the PR there). `CardLink.preview` (a PR the host can show in the page) + the optional `<Board prPreview>` prop,
   `({card, link, onClose}) => ReactNode` (`KanbanHostValue.prPreview`, null when absent): a plain click on the row opens
   what the host answers, rendered inside the card dialog until `onClose` (with a modifier, or the middle button, the link

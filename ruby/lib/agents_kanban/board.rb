@@ -4,6 +4,7 @@ require "json"
 require_relative "errors"
 require_relative "column_types"
 require_relative "workflow"
+require_relative "ci_required"
 
 module AgentsKanban
   # A BOARD — the value object every rule reads: a project's columns (key, label, TYPE, order) and its
@@ -30,6 +31,10 @@ module AgentsKanban
   #     refuses an agent's move into it): kanban_split enters it, the engine leaves it
   #   - exactly one done column: what "finished" means on this board
   #   - a gate column needs the host's `handoff` parameters (HostConfig) — null there and a gate column = refused
+  #   - ci_required (optional): {repo => [check names]} — the checks that gate each repo's PR (CiRequired, the one
+  #     parser: owner/name or host/owner/name, non-empty unique one-line names); absent / {} = none; to_h carries it only
+  #     when non-empty. A board is NOT refused here for a green-CI gate without it (a stored board must still load):
+  #     Store#board_save refuses that on save
   #   - the transitions as Workflow validates them (known columns, actors, no duplicates, one name → one target)
   #
   # Derived (the one place; the client gets the same under `rules`): default_column = the FIRST column; waiting /
@@ -41,6 +46,7 @@ module AgentsKanban
   # rounds are counted; the watchdog's watched columns = the listened ones.
   class Board
     KEYS = %w[columns transitions].freeze
+    OPTIONAL_KEYS = %w[ci_required].freeze
     COLUMN_KEYS = %w[key label type].freeze
     OPTIONAL_COLUMN_KEYS = %w[hide_after_hours requires_green_ci].freeze
     MAX_HIDE_HOURS = 24 * 365
@@ -68,19 +74,20 @@ module AgentsKanban
     Promote = Struct.new(:from, :to, keyword_init: true)
     Dependencies = Struct.new(:done, :blocked, :promote, keyword_init: true)
 
-    attr_reader :columns, :workflow, :handoff, :approvals, :watchdog, :dependencies
+    attr_reader :columns, :workflow, :handoff, :approvals, :watchdog, :dependencies, :ci_required
 
     # host: HostConfig (handoff parameters, dependencies on/off, the agent types' takes by type).
     def initialize(hash, host:)
       raise Invalid, "a board must be an object {columns, transitions}" unless hash.is_a?(Hash)
 
       h = JSON.parse(JSON.generate(hash))
-      unknown = h.keys - KEYS
+      unknown = h.keys - KEYS - OPTIONAL_KEYS
       missing = KEYS - h.keys
       raise Invalid, "board: unknown keys #{unknown.join(', ')}" if unknown.any?
       raise Invalid, "board: missing keys #{missing.join(', ')}" if missing.any?
 
       @host = host
+      @ci_required = CiRequired.parse!(h["ci_required"])
       @columns = parse_columns(h["columns"])
       @by_key = @columns.to_h { |c| [c.key, c] }.freeze
       singletons!
@@ -168,10 +175,16 @@ module AgentsKanban
       @workflow.from(column, actor: :agent).reject(&:fan_out).map(&:to).select { |k| gate?(k) }.uniq
     end
 
+    # The checks that gate this repo's PR (case-insensitive), nil when the board does not list it.
+    def ci_required_for(repo) = CiRequired.lookup(@ci_required, repo)
+
     # ── JSON ──────────────────────────────────────────────────────────────────────────────────────
 
     # What was declared: what the editor shows and the rows store.
-    def to_h = { "columns" => @columns.map { |c| JSON.parse(JSON.generate(c.to_h)) }, "transitions" => @workflow.to_a }
+    def to_h
+      h = { "columns" => @columns.map { |c| JSON.parse(JSON.generate(c.to_h)) }, "transitions" => @workflow.to_a }
+      @ci_required.empty? ? h : h.merge("ci_required" => JSON.parse(JSON.generate(@ci_required)))
+    end
     def ==(other) = other.is_a?(Board) && other.to_h == to_h
 
     # The rules the client renders from (the same derivation the engine enforces), beside the declared shape.

@@ -3,7 +3,7 @@
 // renamed, deleted (the server's refusal with the card ids shown verbatim); a transition is added from/to and edited;
 // the board order is changed with ↑ ↓; Save sends the whole draft; Discard drops it; Reset goes through the api.
 // The graph is laid out by dagre (lib/graph.ts): natural size, zoom, a nudge by drag, bundles and notes for hubs.
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -320,6 +320,189 @@ describe("BoardEditor", () => {
     expect(a.saved[0]!.columns.filter((c) => c.requires_green_ci).map((c) => c.key)).toEqual(["human_check"]);
   });
 
+  it("stays open when the board re-renders: a field being typed in keeps the focus, Esc still closes", async () => {
+    const a = api();
+    const { rerender } = render(host(a));
+    fireEvent.click(await screen.findByRole("button", { name: "Workflow" }));
+    const dlg = await screen.findByRole<HTMLDialogElement>("dialog", { name: "Board editor" });
+    fireEvent.click(within(dlg).getByRole("button", { name: "+ Repo" }));
+    const repo = within(dlg).getByLabelText<HTMLInputElement>("Repo");
+    repo.focus();
+    // what the board's poll does every few seconds: a render, with a new onClose for the editor
+    const closed = vi.spyOn(dlg, "close");
+    const opened = vi.spyOn(dlg, "showModal");
+    rerender(host(a));
+    rerender(host(a));
+    expect(closed).not.toHaveBeenCalled(); // a real browser moves the focus to the first button on close + showModal
+    expect(opened).not.toHaveBeenCalled();
+    expect(repo).toHaveFocus();
+    fireEvent(dlg, new Event("cancel", { cancelable: true }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Board editor" })).toBeNull());
+  });
+
+  // the board's required CI checks — one row per repo, its checks one per line, saved with the board
+  describe("Required CI checks", () => {
+    const withCi = (ci: Record<string, string[]>) => api({ ...coding, board: { ...coding.board, ci_required: ci } });
+
+    it("shows the board's repos, edits one, adds one, removes one; Save sends the map and Discard drops the draft", async () => {
+      const a = withCi({ "acme/widget": ["ci"], "gitea.example.test/acme/widget_mirror": ["ci / ci", "lint"] });
+      const dlg = await open(a);
+      const section = within(dlg).getByRole("region", { name: "Required CI checks" });
+      expect(within(section).getByLabelText<HTMLInputElement>("Repo of check set 1").value).toBe("acme/widget");
+      expect(within(section).getByLabelText<HTMLTextAreaElement>("Checks of check set 2").value).toBe("ci / ci\nlint");
+      expect(within(dlg).getByRole("button", { name: "Save" })).toBeDisabled();
+      fireEvent.change(within(section).getByLabelText("Checks of check set 1"), { target: { value: "ci\nbuild" } });
+      expect(within(dlg).getByRole("button", { name: "Save" })).toBeEnabled();
+      fireEvent.click(within(dlg).getByRole("button", { name: "Discard" }));
+      expect(within(section).getByLabelText<HTMLTextAreaElement>("Checks of check set 1").value).toBe("ci");
+      expect(within(dlg).getByRole("button", { name: "Save" })).toBeDisabled();
+
+      fireEvent.click(within(section).getByRole("button", { name: "Remove gitea.example.test/acme/widget_mirror" }));
+      fireEvent.click(within(section).getByRole("button", { name: "+ Repo" }));
+      fireEvent.change(within(section).getByLabelText("Repo of check set 2"), { target: { value: "acme/other" } });
+      fireEvent.change(within(section).getByLabelText("Checks of check set 2"), {
+        target: { value: "  ci  \n\nlint " },
+      });
+      fireEvent.click(within(dlg).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(a.saved).toHaveLength(1));
+      expect(a.saved[0]!.ci_required).toEqual({ "acme/widget": ["ci"], "acme/other": ["ci", "lint"] });
+      expect(a.saved[0]!.columns).toEqual(coding.board.columns);
+    });
+
+    it("a check name with commas, slashes, brackets and spaces stays one name", async () => {
+      const a = api();
+      const dlg = await open(a);
+      const section = within(dlg).getByRole("region", { name: "Required CI checks" });
+      expect(within(section).getByText("No repo names its required checks.")).toBeInTheDocument();
+      fireEvent.click(within(section).getByRole("button", { name: "+ Repo" }));
+      fireEvent.change(within(section).getByLabelText("Repo of check set 1"), { target: { value: "acme/widget" } });
+      fireEvent.change(within(section).getByLabelText("Checks of check set 1"), {
+        target: { value: "CI / Tests (linux, arm64)\nci" },
+      });
+      fireEvent.click(within(dlg).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(a.saved).toHaveLength(1));
+      expect(a.saved[0]!.ci_required).toEqual({ "acme/widget": ["CI / Tests (linux, arm64)", "ci"] });
+      expect(within(section).getByLabelText<HTMLTextAreaElement>("Checks of check set 1").value).toBe(
+        "CI / Tests (linux, arm64)\nci",
+      );
+    });
+
+    it("a board naming none saves without the key; a blank row is no row; removing the last one saves none", async () => {
+      const a = withCi({ "acme/widget": ["ci"] });
+      const dlg = await open(a);
+      const section = within(dlg).getByRole("region", { name: "Required CI checks" });
+      fireEvent.click(within(section).getByRole("button", { name: "Remove acme/widget" }));
+      fireEvent.click(within(section).getByRole("button", { name: "+ Repo" }));
+      fireEvent.click(within(dlg).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(a.saved).toHaveLength(1));
+      expect("ci_required" in a.saved[0]!).toBe(false);
+    });
+
+    it("a row with nothing in a field or a bad repo is marked at the row and never sent; the mark follows the typing", async () => {
+      const a = api();
+      const dlg = await open(a);
+      const section = within(dlg).getByRole("region", { name: "Required CI checks" });
+      const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+      const save = () => fireEvent.click(within(dlg).getByRole("button", { name: "Save" }));
+      fireEvent.click(within(section).getByRole("button", { name: "+ Repo" }));
+      fireEvent.click(within(section).getByRole("button", { name: "+ Repo" }));
+      fireEvent.change(within(section).getByLabelText("Repo of check set 1"), { target: { value: "acme/widget" } });
+      fireEvent.change(within(section).getByLabelText("Repo of check set 2"), { target: { value: "nope" } });
+      fireEvent.change(within(section).getByLabelText("Checks of check set 2"), { target: { value: "ci" } });
+      const repo1 = within(section).getByLabelText("Repo of check set 1");
+      const checks1 = within(section).getByLabelText("Checks of check set 1");
+      const repo2 = within(section).getByLabelText("Repo of check set 2");
+      expect(checks1).not.toHaveAttribute("aria-invalid"); // before the first Save nothing is marked
+      save();
+      expect(a.calls.filter((c) => c.startsWith("boardShapeSave"))).toHaveLength(0);
+      expect(checks1).toHaveAttribute("aria-invalid", "true");
+      expect(checks1).toHaveAccessibleDescription("List at least one check");
+      expect(repo2).toHaveAttribute("aria-invalid", "true");
+      expect(repo2).toHaveAccessibleDescription("Use owner/name, or host/owner/name — no spaces");
+      expect(repo1).not.toHaveAttribute("aria-invalid");
+      expect(checks1).toHaveFocus(); // the first bad field, in row order
+      // its whole row is brought into view: the focus alone shows the field, not the message under it
+      expect(scroll.mock.contexts).toEqual([checks1.closest(".kb-ci-row")]);
+      repo2.focus();
+      save(); // refused again: back to the first bad field
+      expect(checks1).toHaveFocus();
+      expect(scroll).toHaveBeenCalledTimes(2);
+      scroll.mockRestore();
+      expect(within(dlg).queryByRole("alert")).toBeNull();
+
+      fireEvent.change(checks1, { target: { value: "ci" } }); // a fixed field loses its mark at once
+      expect(checks1).not.toHaveAttribute("aria-invalid");
+      expect(repo2).toHaveAttribute("aria-invalid", "true");
+      fireEvent.change(repo2, { target: { value: "ACME/Widget" } });
+      expect(repo2).toHaveAccessibleDescription("This repo is listed above already (names ignore case)");
+      fireEvent.change(repo2, { target: { value: "acme/other" } });
+      expect(repo2).not.toHaveAttribute("aria-invalid");
+      save();
+      await waitFor(() => expect(a.saved).toHaveLength(1));
+      expect(a.saved[0]!.ci_required).toEqual({ "acme/widget": ["ci"], "acme/other": ["ci"] });
+    });
+
+    it("Discard drops the marks; a missing repo and a repeated check are said", async () => {
+      const a = withCi({ "acme/widget": ["ci"] });
+      const dlg = await open(a);
+      const section = within(dlg).getByRole("region", { name: "Required CI checks" });
+      fireEvent.change(within(section).getByLabelText("Checks of check set 1"), { target: { value: "ci\nci" } });
+      fireEvent.click(within(section).getByRole("button", { name: "+ Repo" }));
+      fireEvent.change(within(section).getByLabelText("Checks of check set 2"), { target: { value: "lint" } });
+      fireEvent.click(within(dlg).getByRole("button", { name: "Save" }));
+      expect(within(section).getByLabelText("Checks of check set 1")).toHaveAccessibleDescription(
+        "A check is listed twice",
+      );
+      expect(within(section).getByLabelText("Repo of check set 2")).toHaveAccessibleDescription(
+        "Name the repo these checks belong to",
+      );
+      fireEvent.click(within(dlg).getByRole("button", { name: "Discard" }));
+      expect(within(section).getByLabelText("Checks of check set 1")).not.toHaveAttribute("aria-invalid");
+      expect(within(section).queryByLabelText("Repo of check set 2")).toBeNull();
+    });
+
+    it("Remove is named after its repo, or after its row while the repo is empty", async () => {
+      const dlg = await open(withCi({ "gitea.example.test/acme/widget_mirror": ["ci"] }));
+      const section = within(dlg).getByRole("region", { name: "Required CI checks" });
+      expect(
+        within(section).getByRole("button", { name: "Remove gitea.example.test/acme/widget_mirror" }),
+      ).toBeInTheDocument();
+      fireEvent.click(within(section).getByRole("button", { name: "+ Repo" }));
+      expect(within(section).getByRole("button", { name: "Remove check set 2" })).toBeInTheDocument();
+      expect(within(section).getByLabelText("Checks of check set 2")).toHaveAttribute("placeholder", "ci/test (push)");
+    });
+
+    it("the server's refusal of a value the editor accepts is shown verbatim, scrolled to, and the draft kept", async () => {
+      const refusal = "ci_required.github.com/acme/widget: a github.com repo is owner/name, with no host";
+      const a = api(coding, { refuse: refusal });
+      const dlg = await open(a);
+      const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+      const section = within(dlg).getByRole("region", { name: "Required CI checks" });
+      fireEvent.click(within(section).getByRole("button", { name: "+ Repo" }));
+      fireEvent.change(within(section).getByLabelText("Repo of check set 1"), {
+        target: { value: "github.com/acme/widget" },
+      });
+      fireEvent.change(within(section).getByLabelText("Checks of check set 1"), { target: { value: "ci" } });
+      fireEvent.click(within(dlg).getByRole("button", { name: "Save" }));
+      const banner = await within(dlg).findByRole("alert");
+      expect(banner).toHaveTextContent(`422 · ${refusal}`);
+      expect(scroll.mock.contexts).toContain(banner);
+      expect(within(section).getByLabelText<HTMLInputElement>("Repo of check set 1").value).toBe(
+        "github.com/acme/widget",
+      );
+      // refused again for the same reason: brought into view again
+      scroll.mockClear();
+      fireEvent.click(within(dlg).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
+      // a row marked by the editor: the server's old refusal does not stand beside it
+      fireEvent.change(within(section).getByLabelText("Checks of check set 1"), { target: { value: "" } });
+      fireEvent.click(within(dlg).getByRole("button", { name: "Save" }));
+      expect(within(section).getByLabelText("Checks of check set 1")).toHaveAttribute("aria-invalid", "true");
+      expect(within(dlg).queryByRole("alert")).toBeNull();
+      scroll.mockRestore();
+    });
+  });
+
   it("Comment action: a transition's own opt-in (comment: true), saved with it; off and locked for an agent's edge", async () => {
     const a = api();
     const dlg = await open(a);
@@ -612,27 +795,27 @@ describe("BoardEditor", () => {
     });
   }
 
-  it("at every box width the zoom is the graph's width, never below MIN_TEXT_ZOOM: wider than that, the box scrolls sideways", async () => {
-    const f = fixture("local_v4");
-    for (const w of [322, 520, 700, 900, 1100, 1435, 2400]) {
+  // one test per width: seven editors in one test came close to its time limit
+  it.each([322, 520, 700, 900, 1100, 1435, 2400])(
+    "in a %ipx box the zoom is the graph's width, never below MIN_TEXT_ZOOM: wider than that, the box scrolls sideways",
+    async (w) => {
       const width = vi.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(function (this: Element) {
         return this.classList.contains("kb-be-graph") ? w : 0;
       });
       try {
-        const dlg = await open(api(f));
+        const dlg = await open(api(fixture("local_v4")));
         const svg = within(dlg).getByRole("group", { name: /^Workflow graph/ });
         const vw = Number(svg.getAttribute("viewBox")!.split(" ")[2]);
         const zoom = Number(svg.getAttribute("width")) / vw;
-        expect(zoom, `${w}px`).toBeGreaterThanOrEqual(MIN_TEXT_ZOOM - 0.01);
-        expect(zoom, `${w}px`).toBeLessThanOrEqual(1);
+        expect(zoom).toBeGreaterThanOrEqual(MIN_TEXT_ZOOM - 0.01);
+        expect(zoom).toBeLessThanOrEqual(1);
         // fits the box, or sits at the floor (and the box scrolls sideways)
-        if (Number(svg.getAttribute("width")) > w - 2) expect(zoom, `${w}px`).toBeLessThanOrEqual(MIN_TEXT_ZOOM + 0.01);
+        if (Number(svg.getAttribute("width")) > w - 2) expect(zoom).toBeLessThanOrEqual(MIN_TEXT_ZOOM + 0.01);
       } finally {
         width.mockRestore();
-        cleanup();
       }
-    }
-  });
+    },
+  );
 
   it("a column of a type the editor has no icon for says so on its card; a drawing the layout could not keep shows a warning", async () => {
     const f = fixture("coding");

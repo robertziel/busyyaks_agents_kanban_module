@@ -197,6 +197,90 @@ class CardLinksTest < Minitest::Test
     assert_nil CL.pr_repo("https://jenkins.example/job/x/1/")
   end
 
+  # a host with another git host passes its web port (`web:`): the repo, branch, file, commit and PR URLs are
+  # its own, nothing of GitHub's is built for a repo on it
+  class GiteaWeb
+    BASE = "https://gitea.example.test"
+
+    def repo_url(remote) = remote.to_s[%r{gitea\.example\.test[:/]([\w.-]+/[\w.-]+?)(?:\.git)?\z}, 1]&.then { "#{BASE}/#{_1}" }
+    def commit_url(remote, sha) = repo_url(remote)&.then { "#{_1}/commit/#{sha}" }
+    def branch_url(repo, branch) = "#{repo}/src/branch/#{branch}"
+
+    def blob_url(repo, ref, path, project)
+      return "#{repo}/src/branch/#{ref}/#{path}" unless ref == "HEAD"
+
+      project[:detached_sha] && "#{repo}/src/commit/#{project[:detached_sha]}/#{path}"
+    end
+
+    def pr_segment(_repo) = "pulls"
+    def pr_repo?(repo) = repo.start_with?("#{BASE}/", "https://github.com/")
+  end
+
+  def test_build_and_refs_use_the_hosts_web_port
+    git = FakeGit.new(branches: %w[feat/x], default: "main", files: { "docs/a.md" => ["HEAD"] })
+    project = { slug: "acme/w", path: "/checkouts/w", remote: "git@gitea.example.test:acme/w.git" }
+    card = { title: "feat/x, docs/a.md, PR #4 and abc1234", notes: "" }
+    commits = ->(_) { { "abc1234" => { sha: "abc1234" + "0" * 33, subject: "s" } } }
+    links = CL.build(card, [], project, commits: commits, git: git, web: GiteaWeb.new)
+    assert_equal ["#{GiteaWeb::BASE}/acme/w", "#{GiteaWeb::BASE}/acme/w/src/branch/feat/x",
+                  "#{GiteaWeb::BASE}/acme/w/src/branch/main/docs/a.md", "#{GiteaWeb::BASE}/acme/w/pulls/4",
+                  "#{GiteaWeb::BASE}/acme/w/commit/abc1234#{'0' * 33}",], links.map { |l| l[:url] }
+    r = CL::Refs.new(repo: "#{GiteaWeb::BASE}/acme/w", activity_ids: Set.new, slug: nil, card_slugs: ->(_) { {} },
+                     card_path: ->(*) { "/" }, web: GiteaWeb.new)
+    assert_equal ["pr", "#{GiteaWeb::BASE}/acme/w/pulls/9"], r.pr_link(9), "no handoff URL: the host's own path word"
+    # no web port = GitHub's, as before: a Gitea remote gets no links at all
+    plain = CL.build({ title: "feat/x", notes: "" }, [], project, commits: ->(_) { {} }, git: git)
+    assert_empty plain.select { |l| l[:kind] == "branch" }
+  end
+
+  # on a detached checkout the host links a file by commit; on an unborn one there is no file link
+  def test_a_file_on_a_detached_or_unborn_checkout_goes_by_the_hosts_port
+    git = FakeGit.new(default: "HEAD", files: { "docs/a.md" => ["HEAD"] })
+    card = { title: "see docs/a.md", notes: "" }
+    project = { slug: "acme/w", path: "/checkouts/w", remote: "git@gitea.example.test:acme/w.git" }
+    files = lambda do |extra|
+      CL.build(card, [], project.merge(extra), commits: ->(_) {
+ {} }, git: git, web: GiteaWeb.new).select { _1[:kind] == "file" }
+    end
+    assert_equal ["#{GiteaWeb::BASE}/acme/w/src/commit/#{'e5' * 20}/docs/a.md"], files.call(detached_sha: "e5" * 20).map { _1[:url] }
+    assert_empty files.call({}), "unborn: no file link"
+    github = { slug: "o/w", path: "/checkouts/w", remote: "git@github.com:o/w.git" }
+    assert_equal ["https://github.com/o/w/blob/HEAD/docs/a.md"],
+                 CL.build(card, [], github, commits: ->(_) { {} }, git: git).select { _1[:kind] == "file" }.map { _1[:url] },
+                 "GitHub takes HEAD as it did"
+  end
+
+  # a Gitea handoff pr_url (/pulls/N): the card's PR chip, and the "PR #N" references, follow its repo and path
+  def test_pr_references_follow_a_gitea_handoff_url
+    gitea = "https://gitea.example.test/acme/widgets_local"
+    r = refs(repo: "https://github.com/o/widgets", pr_url: "#{gitea}/pulls/1", activity: [])
+    r.web = GiteaWeb.new
+    assert_equal [["pr", "#{gitea}/pulls/1", "#1"], ["pr", "#{gitea}/pulls/2", "2"]], link("<p>PR #1, PR 2</p>", r)
+    card = { title: "see PR #2", notes: "", pr_url: "#{gitea}/pulls/1" }
+    project = { slug: "o/widgets", path: "/checkouts/widgets", remote: "git@gitea.example.test:o/widgets.git" }
+    links = CL.build(card, [], project, commits: ->(_) { {} }, git: NOGIT, web: GiteaWeb.new)
+    assert_equal [["#1", "#{gitea}/pulls/1"], ["#2", "#{gitea}/pulls/2"]],
+                 links.select { |l| l[:kind] == "pr" }.map { |l| l.values_at(:label, :url) }
+    assert_equal gitea, CL.pr_repo("#{gitea}/pulls/1", GiteaWeb.new)
+    assert_nil CL.pr_repo("#{gitea}/issues/1", GiteaWeb.new)
+    assert_nil CL.pr_repo("#{gitea}/pulls/1"), "GitHub's port does not know that host"
+    # chips for written-out URLs are GitHub's (SPEC § card links): a Gitea URL stays a plain link
+    html = %(<p><a href="#{gitea}/pulls/1">#{gitea}/pulls/1</a></p>)
+    refute_includes CL.linkify(html, [], refs: r), "gh-ref"
+  end
+
+  # a card's pr_url is an agent's; "PR #N" links only to hosts the web port knows, else the repo's own
+  def test_a_pr_url_on_a_host_the_port_does_not_know_never_becomes_the_base_of_pr_references
+    evil = "https://evil.example.test/o/r/pulls/1"
+    repo = "https://github.com/o/widgets"
+    [nil, GiteaWeb.new].each do |web|
+      r = refs(repo: repo, pr_url: evil, activity: [])
+      r.web = web if web
+      assert_equal [["pr", "#{repo}/#{web ? 'pulls' : 'pull'}/2", "2"]], link("<p>PR 2</p>", r).reject { _1[1] == evil }
+      assert_nil CL.pr_repo(evil, web || CL::Github)
+    end
+  end
+
   def test_github_urls_written_out_become_chips_and_links_with_text_stay
     base = "https://github.com/acme/engine"
     html = %(<p><a href="#{base}/pull/61">#{base}/pull/61</a> · <a href="#{base}/issues/5">#{base}/issues/5</a> · ) +

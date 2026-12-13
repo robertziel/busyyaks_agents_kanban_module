@@ -53,8 +53,14 @@ class PrAssignTest < Minitest::Test
 
   def test_refuses_what_is_not_a_pr_url_or_a_role
     base = { "id" => @id, "author" => "agent-1" }
-    %w[https://github.com/o/r/issues/3 http://github.com/o/r/pull/3 https://github.com/o/r/pull/0 #5].each do |u|
-      assert_match(/pr_url must be a GitHub pull request URL/, err(base.merge("pr_url" => u, "role" => "local")), u)
+    %w[https://github.com/o/r/issues/3 http://github.com/o/r/pull/3 https://github.com/o/r/pull/0 #5
+       https://github.com/o/r/pulls/3 https://u:p@gitea.example.test/o/r/pulls/3 https://gitea.example.test/o/r/pulls/3?x=1
+       https://gitea.example.test/o/r/issues/3
+       https://gitea.example.test/o/r/pulls/0 https://-bad-.test/o/r/pulls/3
+       https://gitea.example.test/../../pulls/3 https://gitea.example.test/o/../pulls/3 https://github.com/./r/pull/3
+       https://gitea.example.test/o/.../pull/3].each do |u|
+      assert_match(%r{pr_url must be a pull request URL: https://github.com/<owner>/<repo>/pull/<n> or https://<host>/<owner>/<repo>/pulls/<n>},
+                   err(base.merge("pr_url" => u, "role" => "local")), u)
     end
     ["Local", "a b", "x" * 33].each do |r|
       assert_match(/role must be a lowercase word/, err(base.merge("pr_url" => L, "role" => r)), r)
@@ -92,6 +98,50 @@ class PrAssignTest < Minitest::Test
     msg = err("id" => @id, "pr_url" => P, "role" => "pub", "author" => "agent-1")
     assert_match(/role "pub" is not one this project reads \(local, public\)/, msg)
     assert_nil kb.card(@id)[:metadata]["prs"], "nothing written by a refusal"
+  end
+
+  G = "https://gitea.example.test/acme/widget_local/pulls/7"
+
+  # a PR may be on any git host; its repo id is owner/name on github.com, host/owner/name elsewhere
+  def test_a_gitea_pr_is_assigned_with_a_host_qualified_repo_id
+    pr_roles.roles["local"][:repos] << "gitea.example.test/acme/widget_local"
+    c = assign(G)
+    assert_equal [G], urls(c)
+    assert_equal ["gitea.example.test/acme/widget_local"], c["metadata"]["prs"].map { |p| p["repo"] }
+    assert_equal [7], c["metadata"]["prs"].map { |p| p["number"] }
+    # the host part is case-insensitive, the id is stored lowercase; /pull/N on a non-GitHub host reads the same
+    pr_roles.roles["any"] = { repos: nil, required: false }
+    d = assign("https://Gitea.Example.test:3000/acme/other/pull/8", "any")
+    assert_equal "gitea.example.test:3000/acme/other", d["metadata"]["prs"].last["repo"]
+  end
+
+  def test_a_pr_on_a_host_no_role_lists_is_refused_by_the_role_check
+    assert_match(%r{a local PR is on o/r_local / o/eng_local, not on gitea\.example\.test/acme/widget_local},
+                 err("id" => @id, "pr_url" => G, "role" => "local", "author" => "a"))
+    assert_nil kb.card(@id)[:metadata]["prs"]
+  end
+
+  def test_a_gitea_pr_belongs_to_one_card_too
+    pr_roles.roles["local"][:repos] << "gitea.example.test/acme/widget_local"
+    assign(G)
+    other = kb.create(slug: "p", title: "o", by: "agent-1")
+    shouted = G.upcase.sub("HTTPS", "https").sub("PULLS", "pulls")
+    assert_match(/already the local PR of card ##{@id}/,
+                 err("id" => other, "pr_url" => shouted, "role" => "local", "author" => "a"))
+    assert assign(G.sub("/7", "/70"), id: other), "pulls/70 is another PR than pulls/7"
+  end
+
+  # /pulls/7 and /pull/7 on a non-GitHub host are one PR, not two
+  def test_one_pr_per_repo_and_number_whichever_path_word
+    pr_roles.roles["local"][:repos] << "gitea.example.test/acme/widget_local"
+    assign(G)
+    again = assign(G.sub("/pulls/", "/pull/"))
+    assert_equal [G], urls(again), "the other path word is the same PR: a no-op, never a second entry"
+    assert_equal [G], urls(assign(G.sub("gitea.example.test", "Gitea.Example.test").sub("/pulls/", "/pull/")))
+    other = kb.create(slug: "p", title: "o", by: "agent-1")
+    assert_match(/already the local PR of card ##{@id}/,
+                 err("id" => other, "pr_url" => G.sub("/pulls/", "/pull/"), "role" => "local", "author" => "a"))
+    assert_nil (kb.card(other)[:metadata] || {})["prs"]
   end
 
   def test_assign_refuses_a_pr_of_a_repo_its_role_does_not_take
@@ -156,6 +206,16 @@ class PrAssignTest < Minitest::Test
     other = kb.create(slug: "g/r", title: "o", by: "agent-1")
     assert_equal [E], urls(assign(E, id: other)), "an unassigned PR is free for another card"
     assert_match(/already the local PR of card ##{other}/, err("id" => @id, "pr_url" => E, "role" => "local", "author" => "a"))
+  end
+
+  # unassign names the PR by [repo id, number] too, whichever path word the stored URL carries
+  def test_unassign_by_either_path_word
+    pr_roles.roles["local"][:repos] << "gitea.example.test/acme/widget_local"
+    assign(G)
+    c = ok({ "id" => @id, "pr_url" => G.sub("/pulls/", "/pull/"), "author" => "agent-1", "reason" => "moved" },
+           "kanban_pr_unassign")
+    assert_empty c["metadata"]["prs"]
+    assert_equal [G], c["metadata"]["prs_removed"].map { |p| p["url"] }, "the stored URL is what is logged"
   end
 
   def test_unassign_refusals
@@ -253,6 +313,20 @@ class PrAssignTest < Minitest::Test
     refute(kb.unassigned_pr_mentions.any? { |r| r[:url] == L }, "a PR taken off on purpose is not listed again")
     raw_metadata!("prs" => { "local" => L })
     assert_match(/metadata prs is the pre-list/, assert_raises(AgentsKanban::Invalid) { kb.unassigned_pr_mentions }.message)
+  end
+
+  def test_unassigned_pr_mentions_reads_a_gitea_pr_url_too
+    pr_roles.roles["local"][:repos] << "gitea.example.test/acme/widget_local"
+    db[:"#{KanbanTest::PREFIX}cards"].where(id: @id).update(notes: "see #{G} and https://github.com/o/r/pulls/3 and #{P}")
+    assert_equal [G, P], kb.unassigned_pr_mentions.map { |r| r[:url] }, "GitHub has /pull/N only; Gitea /pulls/N"
+  end
+
+  # a mention in the other path word of an assigned PR is that PR, not an unassigned one
+  def test_unassigned_pr_mentions_skips_the_other_path_word_of_an_assigned_pr
+    pr_roles.roles["local"][:repos] << "gitea.example.test/acme/widget_local"
+    assign(G)
+    db[:"#{KanbanTest::PREFIX}cards"].where(id: @id).update(notes: "see #{G.sub('/pulls/', '/pull/')} and #{G}")
+    assert_empty kb.unassigned_pr_mentions
   end
 
   # two agents assigning one PR to two cards at once: the role and one-card checks read inside the writer's

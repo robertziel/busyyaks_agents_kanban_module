@@ -900,6 +900,7 @@ class StoreTest < Minitest::Test
     assert_equal "local_merged_pr", portless.approve(id, by: "operator@x")[:column], "no gate asks CI: no port asked"
     gated = KanbanTest.board_hash("local_v4")
     gated["columns"].find { |c| c["key"] == "deploy_check" }["requires_green_ci"] = true
+    gated["ci_required"] = { "acme/widget" => ["ci"] }
     e = assert_raises(Invalid) { portless.board_save("p", gated, by: "operator@x") }
     assert_equal "column deploy_check: requires_green_ci needs a host CI port (Store ci: answering approval_checks) — " \
                  "this host has none: save the gate without it", e.message
@@ -921,6 +922,7 @@ class StoreTest < Minitest::Test
                     "nothing to say when the gate asks no CI"
     gated = KanbanTest.board_hash("local_v4")
     gated["columns"].find { |c| c["key"] == "deploy_check" }["requires_green_ci"] = true
+    gated["ci_required"] = { "acme/widget" => ["ci"] }
     m.board_save("p", gated, by: "operator@x")
     e = assert_raises(Invalid) { m.handoff(id, **handoff_ok, by: "claude-shop-lead") }
     assert_match(/not handed off \(→ Local: Deploy check\): PR #7 of card ##{id} — CI failed/, e.message)

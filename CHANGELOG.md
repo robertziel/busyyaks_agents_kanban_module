@@ -16,6 +16,12 @@ All notable changes to busyyaks_agents_kanban_module are recorded here. The form
   and bar, the sub-board header (breadcrumb, parent card, branch), "Split into sub-board", the optional `subBoardHref` port.
   The split form spans the phone's actions grid and names its branch rule; the split column has a dot and no "+ Add a card";
   a sub-card's dialog names its parent card; the chip is visibly a link.
+- A board names its required CI checks (`ci_required`, Schema v23): `{repo => [check names]}` stored with the
+  board (`boards.ci_required`), one parser (`CiRequired`, stdlib only), edited in the Workflow editor ("Required CI
+  checks": a row per repo, one check per line, any characters in a name). `Store#board_save` refuses a board with a
+  `requires_green_ci` gate and no `ci_required`; a stored board without it still loads. Reset to the template keeps
+  the project's own; the template carries none. A row with no repo, a malformed or repeated repo, or no check (or a
+  check twice) is marked at its field, focused, and not sent; the other refusals show in the banner.
 
 ### Changed
 
@@ -23,6 +29,11 @@ All notable changes to busyyaks_agents_kanban_module are recorded here. The form
   **Upgrade (security):** `attachment_file` now answers `inline: true` for an SVG. A host must send
   the answer's `headers:` before it takes this version, on the view and the download URL: without that CSP, an
   uploaded SVG opened on its own URL runs its scripts on the host's origin.
+- A PR URL whose owner or repo segment is only dots (`..`) is refused by `kanban_pr_assign`; a card's `pr_url` is the base of "PR #N" references only on a host the web port knows (`pr_repo?(repo)`), else the card's own repo.
+- A card's PR may be on any git host: `kanban_pr_assign` takes GitHub `/pull/N` and Gitea `/pulls/N` URLs; the stored
+  repo is `owner/name` on github.com and `<host>/owner/name` elsewhere. A Gitea PR row gets its own logo.
+  One PR is one repo and number, whichever path word its URL carries: `/pull/7` and `/pulls/7` are never two PRs (assign, another card, unassign).
+- A host with other git hosts passes a web port (`web:` on `CardLinks.build` and `Refs`): the repo, branch, file, commit and PR links are built per host (GitHub `/tree` `/blob` `/pull`, Gitea `/src/branch` `/pulls`); the default is GitHub's as before.
 - A host may send `null` for a session's `ssh_attach` or `terminal_url` (it has none set): the card leaves that
   button out instead of rendering one with an empty target.
 - The card dialog's lightbox steps to the card's next or previous picture or video: ‹ / › beside it, ← / →, or a
@@ -39,6 +50,10 @@ All notable changes to busyyaks_agents_kanban_module are recorded here. The form
 - **React 19** (was 18): `peerDependencies` are now `^19.0.0` (the toolbar's `inert` is the boolean attribute React 19 renders; React 18 does not). A host on React 18 stays on 0.4.0.
 - Every dependency at its latest stable release: commonmarker 3 (code blocks keep `<pre lang="…">`: `github_pre_lang` set), minitest 6 (+ minitest-mock), simplecov 1.3, RuboCop 1.93, Sequel 5.111; ESLint 10, eslint-plugin-react-hooks 7 (its new rules fixed in the components: refs read outside render, no setState in effects, a 30 s clock for due labels), Vitest 5, jsdom 31, jest-dom 8, TypeScript 6.0 (7.0 ships no compiler API, which the i18n scanner needs, and typescript-eslint does not support it yet), Prettier 3.10.
 - The suite's images: Ruby 4.0, Node 26 LTS, PostgreSQL 19, ShellCheck 0.12.
+
+### Fixed
+
+- The Workflow editor stays open when the board re-renders: each poll closed and reopened its dialog, so a field being typed in lost the focus within seconds.
 
 ## [0.4.0] - 2026-12-03
 

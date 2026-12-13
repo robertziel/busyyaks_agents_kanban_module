@@ -305,6 +305,8 @@ describe("CardLinkRow", () => {
       expect(onPreview).not.toHaveBeenCalled();
       rerender(<CardLinkRow link={{ ...shown, provider: "gitlab" }} grouped />);
       expect(screen.getByRole("link", { name: "Open #5 r on GitLab" })).toBeInTheDocument();
+      rerender(<CardLinkRow link={{ ...shown, provider: "gitea" }} grouped />);
+      expect(screen.getByRole("link", { name: "Open #5 r on Gitea" })).toBeInTheDocument();
       rerender(<CardLinkRow link={{ ...shown, provider: undefined }} grouped />);
       expect(screen.queryByRole("link", { name: /Open/ })).toBeNull();
     });
