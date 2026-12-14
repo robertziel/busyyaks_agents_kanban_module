@@ -17,6 +17,7 @@ All notable changes to busyyaks_agents_kanban_module are recorded here. The form
   and bar, the sub-board header (breadcrumb, parent card, branch), "Split into sub-board", the optional `subBoardHref` port.
   The split form spans the phone's actions grid and names its branch rule; the split column has a dot and no "+ Add a card";
   a sub-card's dialog names its parent card; the chip is visibly a link.
+- **Acknowledge** (schema v22, `Store#acknowledge`, `Api#acknowledge`): the operator marks a card waiting in a gate as seen — it keeps its column, owner, approval and CI watch and stops counting as waiting for them (card JSON `acknowledged: {at, by}`, `waiting_counts` / `waiting_cards` / board and boards `acknowledged`, an `acknowledged` group in `Api#waiting`) until its wait changes (a move to another column, a handoff, an approval); React: the card dialog's Acknowledge / Undo acknowledge (`KanbanApi.acknowledge?`) and a muted "acknowledged" badge on the face. Pressing it also tells the card's owner session once (reason `acknowledge`, default rank): the operator knows it waits, no reminders, no reply needed; the undo tells nobody.
 - A board names its required CI checks (`ci_required`, Schema v23): `{repo => [check names]}` stored with the
   board (`boards.ci_required`), one parser (`CiRequired`, stdlib only), edited in the Workflow editor ("Required CI
   checks": a row per repo, one check per line, any characters in a name). `Store#board_save` refuses a board with a

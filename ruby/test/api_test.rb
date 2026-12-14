@@ -30,6 +30,28 @@ class ApiTest < Minitest::Test
     super
   end
 
+  # card 907: the operator acknowledges a gate wait through the API (strict like hold); the waiting list carries it aside
+  def test_the_api_acknowledges_a_gate_wait_and_refuses_what_it_should
+    id = kb.create(slug: "g/r", title: "gate", by: "op", column: "human_check")
+    todo = kb.create(slug: "g/r", title: "todo", by: "op", column: "todo")
+    assert_equal 1, @api.waiting(@projects.values)[1][:total]
+    st, body = @api.acknowledge(id, { "acknowledged" => true }, by: "op")
+    assert_equal [200, "op", false], [st, body[:card][:acknowledged][:by], body[:card][:waiting]]
+    _, w = @api.waiting(@projects.values)
+    assert_equal [0, [id]], [w[:total], w[:acknowledged].flat_map { |g| g[:cards].map { |c| c[:id] } }]
+    assert_equal 1, @api.board("g/r")[1][:acknowledged]
+    assert_equal 1, @api.boards(@projects.values)[1][:acknowledged]
+    assert_equal [422, "acknowledged must be true or false"], @api.acknowledge(id, { "acknowledged" => "maybe" }, by: "op")
+                                                                  .then { |r| [r[0], r[1][:error]] }
+    assert_equal 422, @api.acknowledge(id, { "hold" => true }, by: "op")[0]
+    assert_equal 422, @api.acknowledge(id, {}, by: "op")[0]
+    st, refusal = @api.acknowledge(todo, { "acknowledged" => true }, by: "op")
+    assert_equal 422, st
+    assert_match(/not a waiting column/, refusal[:error])
+    assert_equal 404, @api.acknowledge(999_999, { "acknowledged" => true }, by: "op")[0]
+    assert_nil @api.acknowledge(id, { "acknowledged" => false }, by: "op")[1][:card][:acknowledged]
+  end
+
   def test_board_and_card_name_each_registered_agents_type
     id = kb.create(slug: "g/r", title: "x", by: "op")
     kb.register_session(session: "tl_g_r", project: "g/r", type: "lead", launcher: "fullclaude", by: "op")

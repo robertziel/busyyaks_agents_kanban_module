@@ -310,6 +310,8 @@ export const de: Translation<typeof en, "de"> = {
   "card.waitsFor": "⧗ wartet auf #{cards}",
   "card.approvedTitle": "freigegeben von {by} — ihr Agent bringt sie weiter",
   "card.approvedCarriedTitle": "freigegeben von {by} — ihr Agent bringt sie weiter: wartet nicht auf Sie",
+  "card.acknowledged": "zur Kenntnis genommen",
+  "card.acknowledgedTitle": "zur Kenntnis genommen von {by} am {at}",
   "card.approved": "freigegeben",
   "card.ownerGoneTitle": "Besitzer-Sitzung {session} ist weg — der Watchdog gibt die Karte frei",
   "card.ownerTitle": "Besitzer-Sitzung {session}: Kommentare werden in sie getippt",

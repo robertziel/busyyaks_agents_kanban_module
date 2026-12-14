@@ -176,6 +176,11 @@ export const de: Translation<typeof en, "de"> = {
   "side.splitGo": "Aufteilen",
   "side.splitRule":
     "Ein Git-Branch-Name: Buchstaben, Ziffern, . _ / - (beginnt mit Buchstabe oder Ziffer, höchstens {max} Zeichen)",
+  "side.acknowledge": "Zur Kenntnis nehmen",
+  "side.undoAcknowledge": "Kenntnisnahme rückgängig",
+  "side.acknowledgeTitle":
+    "Zählt dieses Warten nicht mehr als „wartet auf Sie“. Die Karte bleibt in ihrer Spalte und ihr Agent arbeitet weiter; sie zählt wieder, sobald etwas Neues geschieht (Verschieben, Übergabe, Freigabe).",
+  "side.undoAcknowledgeTitle": "Zählt dieses Warten wieder als „wartet auf Sie“.",
   "side.waitsFor": "wartet auf {card}",
   "side.parentCard": "Karte #{id}",
   "side.parentNotDone": " · nicht erledigt",

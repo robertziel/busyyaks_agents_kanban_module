@@ -90,6 +90,10 @@ party) and is never counted as waiting for the operator — not even in a gate (
 **On hold, the operator's** (v15; `Store#hold`): the operator parks a card where it sits — it keeps its column
 and leaves the flow: the board's normal view, every count and waiting list, every watch, and every agent's sight (§ 4).
 
+**Acknowledged, the operator's** (card 907, v22; `Store#acknowledge`): the operator marks a card waiting in a gate as seen — it
+keeps its column, owner, approval and CI watch, stays on the board and in agents' sight, and only stops counting as
+waiting for the operator (§ 4). Not On hold.
+
 **Actors** are not a column field: who acts in a column follows from its type and its transitions' `by` — a gate is
 the operator's (only the operator's step leaves it), a review / working column belongs to whoever holds the named
 agent edges out of it (the host's prompts name the Reviewer Agent for an agent-review column, the Author Agent for an
@@ -213,6 +217,9 @@ A card too big for one PR is SPLIT into a board of its own; its sub-cards run th
   archived one is gone; a card added later splits nothing again. The check never raises inside the sub-card's move / archive /
   hold: a `split_from` column that no longer exists leaves the epic in the split column with a line on it and a `sub_board_done`
   ping; a board save / reset that would remove or rename a column a live split card returns to is `Invalid` naming the card.
+- Acknowledge (card 907, § 4): the split column is no waiting column, so an epic waiting there cannot be acknowledged; a split is
+  a move to another column and ends an acknowledgement, which the epic's return to its gate does not bring back; a sub-card waiting in
+  its sub-board's gate is acknowledged like any card.
 - Who may act: everywhere a session's `project_slug` is compared with a card's, the ROOT slug is compared: a session of `g/r`
   works the cards of `g/r~N`, one of another project is refused. The lead's intake (`adopt_ownerless`), the dispatch list and
   the watch passes cover the sub-boards of the lead's project. `kanban_spawn` of a sub-board card is LEAD ONLY like any card
@@ -232,7 +239,7 @@ A card too big for one PR is SPLIT into a board of its own; its sub-cards run th
   names its parent card ("Sub-board of #id title", opening that card on the board that holds it through the host's `cardHref`; no port: unlinked) instead of the raw slug. The dialog's
   chip is a link with an arrow (`Open sub-board`), hover and focus styles, on skin tokens.
 
-## 3. Tables (`Schema`, v21)
+## 3. Tables (`Schema`, v23)
 
 `cards` (+ `parent_id`, `metadata` JSON text since v2), `card_activity`, `board_labels`, `checklists`,
 `checklist_items`, `card_pings`, `card_attachments`, `session_dialogs`, `agent_sessions` (v3: `session`, `socket`,
@@ -245,7 +252,7 @@ nothing about it is stored); v10 adds `cards.gate_head` (the approval PR's head 
 `cards.gate_state` (the last watch pass's view of the card's gate: `ready` or its hold); v21 adds `cards.split_from` (the column a split card came from while it waits in the split column) and `boards.branch` (a sub-board's git branch: what its sub-PRs target, § 2c); v11 adds `boards.archived_at` (a session board hidden after `session_boards.idle_hours` idle, § 2b); v12 adds
 `agent_sessions.lead_id` (the lead registration a session runs under), `needs_lead` (0/1: its type is `under` a lead),
 `lead_key_digest` (a lead's key, SHA-256 hex) and the CHECK `needs_lead = 0 OR lead_id IS NOT NULL`; v13 adds the progress watch's stretch on the card — `cards.progress_at`, `progress_marks` (JSON `{kind => {key, text, at}}`), `progress_pinged_at`, `progress_commented_at`, `progress_stale_at`, `progress_error`; v14 is a data step (no DDL): `cards.metadata.prs` becomes a list (§ 9 v14); v15 adds `cards.on_hold_at` /
-`on_hold_by` (§ 9 v15); v16 adds `board_columns.requires_green_ci` (0/1, null = 0: a gate asks CI only where its board says so, § 2 Green CI — no data step, every gate starts at 0); v17 adds `cards.worker_wait_at` / `worker_wait_told_at` and clears every lead assignee (§ 9 v17); v23 adds `boards.ci_required` (JSON text, null = none: the board's required CI checks, § 2 — no data step); v18 adds `board_transitions.comment` (0/1, null = 0: a comment action, § 2 Comment actions — no data step); v5's `workflows` is carried over and dropped by `BoardRepo#seed!`) — epochs as integers. `migrate!(db, prefix:,
+`on_hold_by` (§ 9 v15); v22 adds `cards.ack_at` / `ack_by` (§ 9 v22); v16 adds `board_columns.requires_green_ci` (0/1, null = 0: a gate asks CI only where its board says so, § 2 Green CI — no data step, every gate starts at 0); v17 adds `cards.worker_wait_at` / `worker_wait_told_at` and clears every lead assignee (§ 9 v17); v23 adds `boards.ci_required` (JSON text, null = none: the board's required CI checks, § 2 — no data step); v18 adds `board_transitions.comment` (0/1, null = 0: a comment action, § 2 Comment actions — no data step); v5's `workflows` is carried over and dropped by `BoardRepo#seed!`) — epochs as integers. `migrate!(db, prefix:,
 to: VERSION)`: a host migration is PINNED to the step it introduced (`to: 5` still creates `workflows`, `to: 6` the
 boards tables), so a fresh DB replays the host's migrations step by step and a rollback lands on that version's shape, JSON as text, done flags 0/1, portable DDL (`text: true` where > 255 chars may occur). `migrate!` is idempotent by introspection; the
 host's own ledger records each run. Prefix `""` = the unprefixed table names (a host whose tables already carry them needs no data move).
@@ -291,8 +298,13 @@ host's own ledger records each run. Prefix `""` = the unprefixed table names (a 
   field, and a swipe across it; the caption counts `n / total`. A card with one picture or video, and a picture that is
   not one of the card's attachments, open alone, without them.
 - A comment claims the author's own unlinked attachments it references; deleting the comment unlinks, never deletes.
-- Pings: one pending per card + session (a burst coalesces into the newest row nothing may have been typed from: any other may sit in the session's input, recognised by its exact text, so its text never changes; past `MAX_PING_TEXT` it opens the next pending row, no event is cut). **Delivery** (`Store#next_pings`): per session ONE attempt per pass; the order is (a) a row something may already have been typed from, (b) the operator's own rows (`answer`, `approve`, the operator's comment, `move`, `relay`), (c) lead events, (d) the rest, oldest first within each; the later rows wait for it, the give-up (counted from when the row could first be tried) releases the next, and a waiting row's `ping_json` carries `queued_behind: N` (the owner panel: "queued behind N earlier pings"). The `notify` port's answer may carry `typed: false` = nothing reached the session's input; absent or anything else, and a call that raised `Delivery::Unavailable`, counts as typed; never to the owner's own author; `relay` when a card
+- Pings: one pending per card + session (a burst coalesces into the newest row nothing may have been typed from: any other may sit in the session's input, recognised by its exact text, so its text never changes; past `MAX_PING_TEXT` it opens the next pending row, no event is cut). **Delivery** (`Store#next_pings`): per session ONE attempt per pass; the order is (a) a row something may already have been typed from, (b) the operator's own rows (`answer`, `approve`, the operator's comment, `move`, `relay`), (c) lead events, (d) the rest (`acknowledge` among them: not urgent, it never passes an answer or an approval), oldest first within each; the later rows wait for it, the give-up (counted from when the row could first be tried) releases the next, and a waiting row's `ping_json` carries `queued_behind: N` (the owner panel: "queued behind N earlier pings"). The `notify` port's answer may carry `typed: false` = nothing reached the session's input; absent or anything else, and a call that raised `Delivery::Unavailable`, counts as typed; never to the owner's own author; `relay` when a card
   gains an owner (the operator's undelivered comments since the last agent comment).
+  - `acknowledge`: pressing Acknowledge queues ONE ping to the card's owner session (none without an owner, none
+    for the undo or a repeat, none to the owner's own author): who acknowledged, the card, its column and project; the
+    operator knows it waits there, so do not remind them; the acknowledgement needs no reply and no move; carry on when
+    something new happens; it ends by itself when the wait changes (`acknowledged` on `kanban_card` says whether it
+    holds). Default rank: it never passes an answer or an approval.
 - **A lead is never a card's assignee**. A lead (a type some type is `under`) OWNS the cards it adopts —
   their pings reach it and it routes them — but only workers are ASSIGNEES. Refused with `Denied` naming the rule
   (`Store::NO_LEAD_ASSIGNEE`): `Store#update` / `#create` with a lead's agent name (or tmux session) as `assignee` — a
@@ -393,6 +405,23 @@ host's own ledger records each run. Prefix `""` = the unprefixed table names (a 
   card is never a parent (`parent!`: "on hold: release it first"), never in `children` / a card's `children` count, never
   in `members` or agents-at-work presence, and `kanban_pr_assign` of a PR it holds is refused without its id ("the PR of
   another card").
+- ACKNOWLEDGE (`Store#acknowledge(id, by:, acknowledged: true)`, the operator's only — `Api#acknowledge`; no MCP tool): sets
+  `ack_at` / `ack_by` on a live card waiting in a gate (a waiting column), logged `acknowledge` "acknowledged the wait in
+  <column>" (undo: "undid the acknowledgement of the wait in <column>"); not progress, changes nothing else (column,
+  owner, assignee, position, approval, CI watch) except one ping to the owner session when pressed (§ 4 Pings:
+  `acknowledge`; the undo sends nothing). `Invalid` naming the reason: archived, on hold, session board,
+  an open question ("answer it"), blocked externally, not in a waiting column; the same value again is a no-op with no log
+  line; undo is allowed on any acknowledged card. The split column (§ 2c) is no waiting column: an epic waiting there is refused ("not a waiting column") and offered
+  no button; splitting an acknowledged gate card is a move to another column, so it ends the acknowledgement, and the epic waits for
+  the operator again when its sub-board returns it to that gate; a sub-card waiting in its sub-board's own gate is acknowledged
+  like any card and leaves the same counts. It suppresses only the "sits in a waiting column" clause of
+  `Store#waits_for_operator?`: an open question, `progress_stale` and `worker_stale` still count. Precedence in the lists:
+  question → waiting; blocked_external → `external`; a CI hold → `held`; carried on → `approved`; then `acknowledged`.
+  It ends with the wait, in the same transaction as the write that changes it: `Store#place` with another column (a move by any
+  actor, an approval along a step, a withdraw, a comment action, `promote_children`; a reorder inside the column keeps
+  it), `handoff` (in place too), `approve_in_place`, `hold` and `archive`. A column key rename keeps it; the watchdog
+  moves only a working column's card, never a gate card, so a release keeps it. `Store#waiting_cards` gains `acknowledged`
+  (`since` = `ack_at`), `waiting_counts` `acknowledged`.
 - An agent never creates a card in an operator-only column (`Board#agent_closed?`: the gates, cancelled and — on a
   board with a gate — the done column): it creates, works, then `kanban_handoff`s.
 - `kanban_handoff` and `kanban_ask` speak in normal comments: a handoff logs its one-line `handoff` event (PR · CI) AND a
@@ -483,10 +512,10 @@ rules, types, updated_by, updated}`), `agents` (`Store#agent_types`: agent name 
 or an `external` one), `held`, `external` (cards only blocked_external, any column), `flagged` + the
 host's `board_extras`; 422 `{error}` when the stored board no longer fits the host.
 `Api#boards` → `{columns, columns_order, waiting_columns (the template's), waiting, held, external, boards: [{project,
-columns, columns_order, waiting_columns, counts, total, waiting, held, external, flagged, backlog_md}]}`; `Api#waiting` → `{waiting_columns,
+columns, columns_order, waiting_columns, counts, total, waiting, held, external, acknowledged, flagged, backlog_md}]}`; `Api#waiting` → `{waiting_columns,
 total, projects: [{slug, count, waiting_columns, cards: [{id, title, column, column_label, since, needs_operator,
 blocked, question_first_line, blocked_first_line, handoff_first_line}]}]}` (flagged cards first — in any column —
-then each board's waiting columns; projects with a question first), `held` (the gate cards waiting for CI),
+then each board's waiting columns; projects with a question first), `held` (the gate cards waiting for CI), `acknowledged` (gate cards the operator acknowledged, card 907: aside, never in `total`),
 `external` (the cards only blocked_external, oldest block first; `Store#waiting_cards` `external`), both `[{slug, count,
 cards}]` and never in `total`, and
 `launch_failures: [{id, session, project, type, launcher, launched_by, ended, reason}]` = `Store#launch_failures`: the
@@ -581,12 +610,24 @@ Newest first; a heading names the `Schema::VERSION` step when the change brought
 - `boards.ci_required` (text JSON `{repo => [checks]}`, null = none): the checks that gate each repo's PR, stored with
   the board (§ 2 Required CI checks). No data step: every board starts with none. `Board` takes an optional
   `ci_required` key (`Board::OPTIONAL_KEYS`); `BoardRepo#write` on a table before v23 stores the board without it.
-- v22 is not used by this version: the number stays reserved and `migrate!(to: 22)` changes nothing.
 - `Store#board_save` refuses a board with a `requires_green_ci` gate and no `ci_required`; a stored one still loads.
   `BoardRepo#reset` keeps the project's own; the template carries none.
 - A host that kept the checks in its own config (busyyaks: `ci.required`) moves them into each project's board and
   drops its key — the engine reads none of it.
 - Rollback: an engine before v23 ignores the column (and refuses a board file that carries the key).
+
+### Schema v22 — Acknowledge a gate wait
+
+- `cards.ack_at` (Integer) + `ack_by` (String), additive: a host migration calls `migrate!(db, prefix:, to: 22)`; its
+  rollback drops the two columns (an acknowledged card waits for the operator again).
+- `Api#acknowledge(id, {acknowledged: true|false}, by:)` → the card body (422 on an unknown field, a non-boolean or a refusal
+  — `Store#acknowledge`, § 4); the host routes it (busyyaks: `POST /api/cards/:id/acknowledge`). Card JSON `acknowledged:
+  {at, by} | null`; `Api#waiting` carries an `acknowledged` aside group `[{slug, count, cards}]` (never in `total`; each card
+  carries `acknowledged`, `since` = the acknowledgement); `Api#board` / `#boards` carry the count `acknowledged`.
+- React: `KanbanApi.acknowledge?(id, acknowledged)` (optional: absent = no button), `Card.acknowledged`,
+  `BoardData.acknowledged?`; the card dialog's Acknowledge / Undo acknowledge beside Put on hold (shown for an acknowledged
+  card, or a `waiting` card in a waiting column with no question: `acknowledgeOffer`), and a muted "acknowledged" badge
+  (title: by whom, when) on the face in place of the needs-you one.
 
 ### Schema v21 — sub-boards
 

@@ -1411,6 +1411,14 @@ function CardItem({
               {t("live.needsYou")}
             </span>
           )}
+          {c.acknowledged && !c.waiting && (
+            <span
+              className="kb-acked"
+              title={t("card.acknowledgedTitle", { by: c.acknowledged.by, at: isoAt(c.acknowledged.at) })}
+            >
+              {t("card.acknowledged")}
+            </span>
+          )}
           {c.needs_operator && (
             <span
               className="kb-asked"

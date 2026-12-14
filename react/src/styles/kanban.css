@@ -1036,6 +1036,14 @@
   /* the vivid red darkened: white 11px bold on it is >= 5.6:1 in both skins (WCAG AA 4.5:1; plain vivid red is 3.4-3.6:1) */
   background: color-mix(in srgb, var(--ak-vivid-red) 75%, #000);
 }
+/* the operator acknowledged this wait (card 907): muted, where the needs-you badge would be */
+.ak-root .kb-acked {
+  font-size: 11px;
+  padding: 0 0.45rem;
+  border-radius: var(--ak-radius-pill);
+  color: var(--ak-ink-dim);
+  background: var(--ak-panel-2);
+}
 .ak-root .kb-card.dragging {
   opacity: 0.4;
 }

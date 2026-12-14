@@ -70,7 +70,7 @@ export function jumpNeedsDetails(
 // `agent-working` (the blue glow) when its owner session works now (s.working: lib/agentLive.ts workingPhase); a card
 // that needs the operator shows only the red highlight — needs-you wins.
 export function cardFaceClass(
-  c: { id: number; waiting?: boolean | null; cover?: string | null },
+  c: { id: number; waiting?: boolean | null; cover?: string | null; acknowledged?: { at: string; by: string } | null },
   s: { dragging: boolean; busy: boolean; working: boolean },
 ): string {
   if (typeof c.waiting !== "boolean") throw new Error(`card ${c.id}: no waiting on its face (an undecorated card)`);
@@ -80,10 +80,32 @@ export function cardFaceClass(
     s.busy && "busy",
     c.cover && "has-cover",
     c.waiting === true && "needs-you",
+    c.waiting === false && c.acknowledged && "acknowledged",
     c.waiting === false && s.working && "agent-working",
   ]
     .filter(Boolean)
     .join(" ");
+}
+
+// The card dialog's Acknowledge button: "undo" on an acknowledged card (always offered), "acknowledge" on a
+// card the server says waits for the operator (`waiting`) in a waiting column with no question open (that one is
+// answered, not acknowledged) and not archived / on hold; null = no button (also without the host's port).
+export function acknowledgeOffer(
+  c: {
+    column: string;
+    waiting: boolean | null;
+    needs_operator: boolean;
+    archived: string | null;
+    on_hold?: unknown;
+    acknowledged?: { at: string; by: string } | null;
+  },
+  waitingColumns: readonly string[],
+  hasPort: boolean,
+): "acknowledge" | "undo" | null {
+  if (!hasPort) return null;
+  if (c.acknowledged) return "undo";
+  if (c.archived || c.on_hold || c.needs_operator || c.waiting !== true) return null;
+  return waitingColumns.includes(c.column) ? "acknowledge" : null;
 }
 
 // An approved gate card its agent carries on: "approved · <owner> merging" when its next step is the done

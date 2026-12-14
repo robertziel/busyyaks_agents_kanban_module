@@ -322,6 +322,8 @@ export const pl: Translation<typeof en, "pl"> = {
   "card.waitsFor": "⧗ czeka na #{cards}",
   "card.approvedTitle": "zatwierdzone przez {by} — jej agent przenosi ją dalej",
   "card.approvedCarriedTitle": "zatwierdzone przez {by} — jej agent przenosi ją dalej: nie czeka na Państwa",
+  "card.acknowledged": "przyjęte do wiadomości",
+  "card.acknowledgedTitle": "przyjęte do wiadomości przez {by}, {at}",
   "card.approved": "zatwierdzona",
   "card.ownerGoneTitle": "sesja właściciela {session} zniknęła — watchdog zwalnia kartę",
   "card.ownerTitle": "sesja właściciela {session}: komentarze są do niej wpisywane",

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   activityAnchor,
   activityAnchorId,
+  acknowledgeOffer,
   approvedQueueText,
   cardFaceClass,
   carriedOnText,
@@ -83,6 +84,42 @@ describe("cardFaceClass", () => {
     expect(cardFaceClass({ id: 1, waiting: false }, working)).toBe("kb-card agent-working");
     expect(cardFaceClass({ id: 1, waiting: true }, working)).toBe("kb-card needs-you");
     expect(cardFaceClass({ id: 1, waiting: false }, idle)).toBe("kb-card");
+  });
+});
+
+// a waiting card the operator acknowledged keeps its column and stops counting as waiting for them
+describe("an acknowledged card's face", () => {
+  const idle = { dragging: false, busy: false, working: false };
+  it("is marked acknowledged and never needs-you (the server said waiting: false)", () => {
+    const at = { at: "2026-12-13T10:00:00Z", by: "op" };
+    expect(cardFaceClass({ id: 1, waiting: false, acknowledged: at }, idle)).toBe("kb-card acknowledged");
+    expect(cardFaceClass({ id: 1, waiting: false, acknowledged: null }, idle)).toBe("kb-card");
+  });
+  it("a question that still waits wins over the mark", () => {
+    const at = { at: "2026-12-13T10:00:00Z", by: "op" };
+    expect(cardFaceClass({ id: 1, waiting: true, acknowledged: at }, idle)).toBe("kb-card needs-you");
+  });
+});
+
+describe("acknowledgeOffer (the dialog's side button)", () => {
+  const gates = ["human_check", "ready"];
+  const base = { column: "human_check", waiting: true, needs_operator: false, archived: null, on_hold: null };
+  const at = { at: "2026-12-13T10:00:00Z", by: "op" };
+  it("offers Acknowledge on a card waiting in a waiting column", () => {
+    expect(acknowledgeOffer(base, gates, true)).toBe("acknowledge");
+  });
+  it("offers Undo on an acknowledged card, whatever it became since", () => {
+    expect(acknowledgeOffer({ ...base, waiting: false, acknowledged: at }, gates, true)).toBe("undo");
+    expect(acknowledgeOffer({ ...base, column: "doing", acknowledged: at }, gates, true)).toBe("undo");
+  });
+  it("offers nothing: no port, not waiting, outside a waiting column, a question open, archived, on hold", () => {
+    expect(acknowledgeOffer(base, gates, false)).toBeNull();
+    expect(acknowledgeOffer({ ...base, waiting: false }, gates, true)).toBeNull();
+    expect(acknowledgeOffer({ ...base, column: "doing" }, gates, true)).toBeNull();
+    expect(acknowledgeOffer({ ...base, column: "subtickets", waiting: false }, gates, true)).toBeNull();
+    expect(acknowledgeOffer({ ...base, needs_operator: true }, gates, true)).toBeNull();
+    expect(acknowledgeOffer({ ...base, archived: "2026-12-01T00:00:00Z" }, gates, true)).toBeNull();
+    expect(acknowledgeOffer({ ...base, on_hold: at }, gates, true)).toBeNull();
   });
 });
 

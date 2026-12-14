@@ -180,6 +180,11 @@ export const fr: Translation<typeof en, "fr"> = {
   "side.splitGo": "Scinder",
   "side.splitRule":
     "Un nom de branche git : lettres, chiffres, . _ / - (commence par une lettre ou un chiffre, {max} caractères au plus)",
+  "side.acknowledge": "Prendre note",
+  "side.undoAcknowledge": "Annuler la prise de note",
+  "side.acknowledgeTitle":
+    "Cette attente ne compte plus comme vous attendant. La carte reste dans sa colonne et son agent continue ; elle compte de nouveau dès qu’il se passe quelque chose (un déplacement, une remise, une validation).",
+  "side.undoAcknowledgeTitle": "Cette attente compte de nouveau comme vous attendant.",
   "side.waitsFor": "attend {card}",
   "side.parentCard": "la carte #{id}",
   "side.parentNotDone": " · pas terminée",
