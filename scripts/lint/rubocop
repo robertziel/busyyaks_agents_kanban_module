@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# RuboCop in Docker — the host needs only docker.
+# RuboCop in Docker — the host needs docker and flock (util-linux; macOS: `brew install flock`, the lint image is built under it).
 #
 #   scripts/lint/rubocop [rubocop args…]     lint the checkout (.rubocop.yml = Cookpad's style guide + four plugins)
 #   scripts/lint/rubocop -a                  autocorrect the safe offenses in place

@@ -20,8 +20,9 @@
 #                                    its own log, printed one after the other once all have finished; fails if any
 #                                    fails
 #
-# Where it runs: Jenkins (the maintainer's runner, Jenkinsfile) and GitHub Actions (.github/workflows/ci.yml, every
-# pull request on the public repo, forks included) run this same script; so does any machine with Docker.
+# Where it runs: Jenkins (the maintainer's runner, Jenkinsfile) and GitHub Actions / Gitea Actions (one workflow,
+# .github/workflows/ci.yml, every pull request and every push to the default branch) run this same script; so does any
+# machine with Docker.
 #
 # Trust: every stage starts containers on the Docker daemon. On a rootful daemon, access to it (its socket or the docker
 # group) is equivalent to root on that host; the Ruby suite also runs the checkout's own code, as root, in a container

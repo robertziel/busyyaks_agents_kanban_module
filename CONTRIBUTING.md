@@ -6,7 +6,7 @@ A security problem goes to [SECURITY.md](SECURITY.md), never to a public issue.
 
 ## Setup
 
-Everything runs in Docker; install nothing on the host but git and Docker.
+Everything runs in Docker; install nothing on the host but git, Docker and `flock` (util-linux; macOS has none by default: `brew install flock`).
 
 ```bash
 git clone https://github.com/robertziel/busyyaks_agents_kanban_module && cd busyyaks_agents_kanban_module
@@ -22,7 +22,7 @@ changed `.overcommit.yml` (or `scripts/hooks/*`) before you sign it. Details: [`
 ## Tests
 
 ```bash
-scripts/ci/test.sh all           # lint · ruby-sqlite · ruby-pg · react · secrets — what CI runs; needs only Docker
+scripts/ci/test.sh all           # lint · ruby-sqlite · ruby-pg · react · secrets — what CI runs; needs only Docker and flock
 scripts/ci/test.sh ruby-sqlite   # one stage: lint | ruby-sqlite | ruby-pg | react | secrets
 ```
 

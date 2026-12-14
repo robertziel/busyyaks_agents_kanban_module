@@ -1,6 +1,6 @@
 # Development
 
-Everything runs in Docker; the host needs only git and docker. `scripts/ci/test.sh all` runs every gate below at once, then the React suite alone (sharing the CPUs with the Ruby suites timed its tests out).
+Everything runs in Docker; the host needs git, docker and `flock` (util-linux; macOS has none by default: `brew install flock`), which builds the lint image one process at a time. `scripts/ci/test.sh all` runs every gate below at once, then the React suite alone (sharing the CPUs with the Ruby suites timed its tests out).
 
 ## Tests
 
@@ -65,14 +65,30 @@ The same rules as busyyaks:
 
 ## CI
 
-`scripts/ci/test.sh lint|ruby-sqlite|ruby-pg|react|audit|secrets|all` — the gates, Docker only, databases in RAM.
+`scripts/ci/test.sh lint|ruby-sqlite|ruby-pg|react|audit|secrets|all` — the gates, Docker only (plus `flock` for the lint image), databases in RAM.
 `audit` = `bundle-audit check --update` on `ruby/Gemfile.lock` + `npm audit --audit-level=low` on
-`react/package-lock.json`; any advisory fails it, fixed by upgrading, never ignored. Two runners run `all`: GitHub
-Actions ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml), every pull request — forks included — and every
-push to `main`, on public repositories only unless the repository variable `CI_ON_PRIVATE` is `true`; check
-`gates` (workflow `ci`)) and Jenkins, the maintainer's runner, on the default branch and the repository's own PRs (at the PR head), posting the `jenkins/ci` status
-(any multibranch Jenkins job that reads the `Jenkinsfile`). While a repository is private the check shows as skipped, and a skipped check
-satisfies a required one: there, require `gates` only with `CI_ON_PRIVATE` set.
+`react/package-lock.json`; any advisory fails it, fixed by upgrading, never ignored. Three runners run `all`: GitHub Actions and Gitea Actions, both from
+[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) (every pull request and every push to the repository's default
+branch; check `gates` (workflow `ci`, context `ci / gates (<event>)` on Gitea)), and Jenkins, the maintainer's runner, on the default
+branch and the repository's own PRs (at the PR head), posting the `jenkins/ci` status (any multibranch Jenkins job that
+reads the `Jenkinsfile`). On Gitea the context carries the event, `ci / gates (pull_request)` and `ci / gates (push)`
+(busyyaks' `ci_required` names `ci / gates`; a Gitea branch protection rule needs the full name), and `config` and `gates`
+need a runner labelled `ubuntu-latest` (no Docker), else they wait in the queue with no message. Jobs: `config` (on a
+forge other than GitHub it fails with the reason when `CI_GATES_RUNNER` is empty, the repository is not private, or a pull
+request's head is another repository),
+`tests` (`scripts/ci/test.sh all`, its log kept outside the checkout; `ubuntu-latest` on GitHub, the runner label
+`CI_GATES_RUNNER` elsewhere) and `gates` (green only when both succeeded; skipped, cancelled, failed or empty is red; on a push to another branch every job is skipped and that
+`gates` is never called `gates` (`gates-not-run-on-branch-push` where the forge evaluates it; GitHub lists a skipped job's name expression as written), so the required `gates` is only the run that ran).
+
+Repository variables: `CI_GATES_RUNNER` (the `runs-on` label on a forge other than GitHub: a runner with Docker),
+`CI_ON_PRIVATE` (GitHub only: `true` to run on a private repository; otherwise the run is skipped there, and a skipped check
+satisfies a required one, so require `gates` on a private repository only with it set), `BADGE_GIST_ID` (below; set it in
+one place, the Jenkinsfile or this variable, not both, or two builds write the same gist). Secret: `BADGE_GIST_TOKEN`. A
+Gitea runner must be a throwaway VM and the repository private: the tests run the PR's code with the runner's Docker
+socket. `config` refuses a public repository and a fork PR off GitHub, but that check is in the PR's own copy of the
+workflow: it guards against mistakes, not against someone who may push branches, so only trusted writers may reach the
+runner. `ruby/test/ci_workflow_test.rb` pins the workflow (triggers, runner
+rule, the shell of the `config` and `gates` steps, the secret's one place).
 
 **Trust**: the script needs the Docker daemon, and access to it (`/var/run/docker.sock` or the docker group) is root on
 that host; the Ruby stages run the checkout's code as root in a container with the checkout bind-mounted. Run it on a
@@ -88,9 +104,12 @@ either half) and `all`.
 **Badges**: the README's tests / coverage / branch-coverage badges show the last green build of the default branch.
 After `scripts/ci/test.sh all` passes there (never on another branch), `scripts/ci/badges` reads the Ruby suite's
 `TOTAL … runs` and `coverage: …` lines (the lowest of SQLite and Postgres) and vitest's `Tests … passed` from that
-build's log and writes shields.io endpoint JSON into a public gist (`Jenkinsfile` `BADGE_GIST_ID`, with the Secret Text
-credential `BADGE_CREDENTIAL`, a token with `gist` scope). A missing line or a refused update fails the build. A fork
-points both at its own gist, or the badges stay upstream's.
+build's log and writes shields.io endpoint JSON into a public gist. Jenkins: `Jenkinsfile` `BADGE_GIST_ID` with the Secret
+Text credential `BADGE_CREDENTIAL`. Actions (GitHub or Gitea): the last step of the `tests` job, on a push to the default
+branch when the repository variable `BADGE_GIST_ID` is set, with the secret `BADGE_GIST_TOKEN` (a token that may write
+gists, in that step's environment only); the variable set and the secret missing fails the step, the variable unset
+publishes nothing. A missing line or a refused update fails the build. A fork points these at its own gist, or the
+badges stay upstream's.
 
 ## Git hooks — overcommit, in Docker
 
