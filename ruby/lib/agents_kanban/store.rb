@@ -829,10 +829,13 @@ module AgentsKanban
       reg = owner && open_session(owner)
       elsewhere = reg && reg[:project_slug] != root_slug(slug) ? reg[:project_slug] : nil
       owner = nil if elsewhere
+      # a session at its type's max_cards creates the card OWNERLESS (the lead dispatches it): filing cards is not refused
+      capped = owner && cap_reached(owner, owner_socket)
+      owner = nil if capped
       # a lead owns the cards it creates (their pings reach it) but is never their assignee: they wait for a worker
       lead_made = owner && (lead_reg?(reg) || lead_agent?(by))
       no_lead_assignee!(assignee) unless assignee.nil? # given with or without an owner: a lead named is refused
-      who = if lead_made then nil
+      who = if lead_made || capped then nil
             elsif owner then by
             else assignee!(assignee)
             end
@@ -849,6 +852,7 @@ module AgentsKanban
         note = if lead_made then " · owner session: #{owner} (#{by}, a lead: never the assignee)"
                elsif owner then " · owner session: #{owner} (#{by})"
                elsif elsewhere then " · not owned: #{owner_session.to_s.strip} is registered for #{elsewhere}, not #{slug}"
+               elsif capped then " · not owned: #{capped_why(capped)} — the lead dispatches it"
                else ""
                end
         log(id, "create", "created in #{b.label(column)}#{note}", by)
@@ -1866,6 +1870,7 @@ module AgentsKanban
         raise Invalid, "card ##{c[:id]} is on hold: release it first — no session owns a card on hold" if on_hold?(c)
 
         owner_session!(s, socket)
+        max_cards!(s, socket, except: c[:id])
         @db.transaction do
           cards.where(id: c[:id]).update(owner_session: s, owner_socket: socket.to_s, owner_missing_since: nil,
                                          updated_at: @clock.call)
@@ -1890,6 +1895,7 @@ module AgentsKanban
                       "leave it to #{root_slug(c[:project_slug])}'s sessions"
       end
       parked_work!(board_of(c[:project_slug]), c, "claims")
+      max_cards!(session.to_s.strip, socket, except: c[:id]) # before the assignee lands: a refused claim changes nothing
       if lead_reg?(reg) || lead_agent?(assignee)
         raise Denied, "#{lead_reg?(reg) ? "session #{reg[:session]}" : assignee} is a lead and cannot claim card " \
                       "##{c[:id]}: #{NO_LEAD_ASSIGNEE}"
@@ -1916,6 +1922,43 @@ module AgentsKanban
 
       raise Denied, "card ##{c[:id]} sits in #{b.label(c[:column])}: no agent #{what} a parked card — only the operator " \
                     "moves it out, and its work starts there"
+    end
+
+    # The OPEN cards a session owns: not archived, not in a terminal column of THEIR board (a sub-board's too; a card split
+    # into one is still open) — what a session working cards has on its plate (idle_workers, agent_types[].max_cards).
+    def open_cards_of(session, socket)
+      rows = cards.where(owner_session: session.to_s, owner_socket: socket.to_s, archived_at: nil).all
+      boards = boards_for(rows.map { |c| c[:project_slug] }.uniq)
+      rows.reject { |c| boards[c[:project_slug]].terminal?(c[:column]) }
+    end
+
+    # [max_cards, its open cards] when the session's OPEN registration is of a type with max_cards and it owns that
+    # many (excluding card `except`, one it is about to own anyway); else nil. An unregistered session has no type: no cap.
+    def cap_reached(session, socket, except: nil)
+      reg = open_session(session)
+      max = reg && @config.agent_type(reg[:type_key]).max_cards
+      return unless max
+
+      open = open_cards_of(session, socket).reject { |c| c[:id] == except }
+      [max, open, reg] if open.size >= max
+    end
+
+    def capped_why(capped)
+      max, open, reg = capped
+      "session #{reg[:session]} already works card ##{open.first[:id]} (agent_types[#{reg[:type_key]}].max_cards #{max})"
+    end
+
+    def max_cards!(session, socket, except: nil)
+      capped = cap_reached(session, socket, except: except) or return
+      raise Denied, "session #{capped[2][:session]} already owns card ##{capped[1].first[:id]}: one worker per card " \
+                    "(agent_types[#{capped[2][:type_key]}].max_cards #{capped[0]}) — the lead dispatches the rest"
+    end
+
+    # A session of this type may own `n` more cards than it does now? (adoption: never past the cap)
+    def room_for(session, socket, t)
+      return Float::INFINITY unless t.max_cards
+
+      t.max_cards - open_cards_of(session, socket).size
     end
 
     # A session that may own a card here: the name alphabet, and — when the board names its sessions
@@ -2096,6 +2139,10 @@ module AgentsKanban
       now = @clock.call
       adopted = []
       Array(for_cards).each { |cid| (c = card!(cid)) && parked_work!(board_of(c[:project_slug]), c, "spawns for") }
+      if t.max_cards && Array(for_cards).size > t.max_cards
+        raise Denied, "a #{t.key} session works at most #{t.max_cards} card#{'s' if t.max_cards > 1} at once " \
+                      "(agent_types[#{t.key}].max_cards): one worker per card, not #{Array(for_cards).size} cards for one"
+      end
       key = key_to && @config.lead_type?(t) ? SecureRandom.hex(32) : nil
       @db.transaction do
         id = sessions_t.insert(session: s, socket: socket.to_s, project_slug: project, type_key: t.key, launcher_key: l,
@@ -2118,7 +2165,10 @@ module AgentsKanban
           end
         elsif (takes = board_of(project).takes_columns(t)).any?
           leads = @config.lead_type?(t) # a lead owns what it adopts (routing) and assigns none of it to itself
+          room = room_for(s, socket, t)
           by_priority(live(project).where(column: takes, owner_session: nil).order(:column, :position, :id).all).each do |c|
+            break if adopted.size >= room # never past the type's max_cards
+
             cards.where(id: c[:id]).update(owner_session: s, owner_socket: socket.to_s, owner_missing_since: nil,
                                            assignee: leads ? nil : agent, updated_at: now)
             wait = leads ? " · waiting for a worker" : ""
@@ -2279,7 +2329,8 @@ module AgentsKanban
               by_load = lambda do |x|
                 [cards.where(project_slug: family, owner_session: x[:session], archived_at: nil).count, x[:id]]
               end
-              r, t = takers.select { |_, ty| b.takes_columns(ty).include?(c[:column]) }.min_by { |x, _| by_load.(x) } || next
+              fits = ->(x, ty) { b.takes_columns(ty).include?(c[:column]) && room_for(x[:session], x[:socket], ty).positive? }
+              r, t = takers.select { |x, ty| fits.(x, ty) }.min_by { |x, _| by_load.(x) } || next
               why = if c[:owner_session]
                       "owner session #{c[:owner_session]} is not alive — handed to session #{r[:session]} (#{t.key})"
                     else
@@ -3166,15 +3217,7 @@ module AgentsKanban
       sessions_t.where(ended_at: nil, project_slug: lead[:project_slug], type_key: under, lead_id: lead[:id])
                 .order(:id).all
                 .select { |r| live.include?(r[:session]) }
-                .reject { |r| owns_open_card?(r) }
-    end
-
-    # Does the registration own a card that is not archived and not in a terminal column of ITS board (a sub-board's too)?
-    def owns_open_card?(reg)
-      rows = cards.where(owner_session: reg[:session], owner_socket: reg[:socket], archived_at: nil)
-                  .select(:project_slug, :column).all
-      boards = boards_for(rows.map { |r| r[:project_slug] }.uniq)
-      rows.any? { |r| !boards[r[:project_slug]].terminal?(r[:column]) }
+                .reject { |r| open_cards_of(r[:session], r[:socket]).any? }
     end
 
     # The lead gives a card waiting for a worker to one of its idle workers (idle_workers): owner + assignee = that

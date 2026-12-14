@@ -185,7 +185,9 @@ module AgentsKanban
       create_desc += " The card is OWNED by your session from the start (assignee = author, owner = tmux_session): " \
                      "give tmux_session, or use your registered agent name as author (your launch names it) — an " \
                      "agent-made " \
-                     "card is never ownerless on its own project's board; on ANOTHER project's board it is left unowned " \
+                     "card is never ownerless on its own project's board — except when your session already works as many " \
+                     "cards as its type's max_cards allows (a worker: one): then it is created ownerless and the lead " \
+                     "dispatches it, never claim it yourself; on ANOTHER project's board it is left unowned " \
                      "for that project's sessions (you are only created_by). No assignee field. A parent makes the card " \
                      "wait for it."
       comment_ask = "A question or decision the operator must take goes through kanban_ask instead " \
@@ -298,7 +300,9 @@ module AgentsKanban
                        "comment with their own author name and the operator's replies still route to the lead's " \
                        "session. Becoming the owner delivers, in one " \
                        "ping, the operator's comments that reached nobody while the card had no owner. A card whose " \
-                       "parent is not done cannot be claimed. Never poll the board or card (no sleep/re-read loops): " \
+                       "parent is not done cannot be claimed; a session whose type caps its cards (max_cards, a worker: " \
+                       "one) is refused a claim while it owns that many open cards — the lead dispatches the rest. " \
+                       "Never poll the board or card (no sleep/re-read loops): " \
                        "replies and moves arrive as a ping in your session — end your turn and wait.",
           inputSchema: { type: "object",
                          properties: { id: INT, assignee: AUTHOR,

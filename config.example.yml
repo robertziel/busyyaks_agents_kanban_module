@@ -84,6 +84,10 @@ launchers:
 #   launchable       (optional, default true) false = the Launch bar never offers it and the operator's launch is
 #                    refused: only its lead's kanban_spawn starts one (a worker for a card). Needs `under`
 #   launch_label     (optional) the Launch bar button's text (e.g. "Launch team lead"); null/absent = the label
+#   max_cards        (optional) the most OPEN cards one session of this type owns (null/absent = no cap; an integer >= 1;
+#                    refused on a lead type, which owns many cards by design). 1 = one worker per card: a session at its
+#                    cap creates its next card ownerless (the lead dispatches it) and is refused a claim, an owner pick,
+#                    a spawn or an adoption beyond it
 #   max              sessions of this type at once over every project (null = only the global cap)
 #   max_per_project  sessions of this type at once for ONE project (null = no limit): 1 = never two leads on a board
 agent_types:
@@ -115,6 +119,7 @@ agent_types:
     takes: []
     max: 2
     max_per_project: null
+    max_cards: 1   # one card at a time per session
   - key: plain
     label: Plain
     launchers: [claude]
