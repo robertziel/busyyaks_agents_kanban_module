@@ -1,16 +1,38 @@
-# Public CI: the same gates the maintainer's Jenkins runs (Jenkinsfile), for everyone's pull requests — forks
-# included — and every push to main. One job: scripts/ci/test.sh all (lint · ruby-sqlite · ruby-pg · audit · secrets
-# at once, then react alone), on a GitHub-hosted ubuntu-latest runner, which carries Docker; the script needs nothing
-# else. A finding in any stage fails the job; nothing here skips, retries or allows a failure.
+# The one CI workflow, for GitHub Actions and Gitea Actions (Gitea reads .github/workflows when there is no
+# .gitea/workflows, so none is added here: a file there would shadow this one). It runs scripts/ci/test.sh all.
 #
-# Trigger decision: the job runs on PUBLIC repositories only. A private copy — the maintainer's private local repo, where
-# Jenkins already gates every branch, or anyone's private fork — skips it, so it never spends Actions minutes there
-# (a skipped job is not billed). A private repository that wants it sets the repository variable CI_ON_PRIVATE=true.
-# A skipped job satisfies a required check: on a private repository, require `gates` only with CI_ON_PRIVATE set.
+#   config  a tiny job (ubuntu-latest, no Docker): on any server but https://github.com it fails, with the reason, when
+#           CI_GATES_RUNNER is empty (an empty `runs-on` waits forever), the repository is not private, or a pull
+#           request comes from another repository (a fork)
+#   tests   scripts/ci/test.sh all on `ubuntu-latest` on GitHub, on the runner label CI_GATES_RUNNER anywhere else
+#   gates   the ONE required check: green only when config and tests both succeeded. Gitea posts one status per job and
+#           event, `ci / gates (pull_request)` and `ci / gates (push)`; busyyaks' `ci_required` names `ci / gates`, a
+#           Gitea branch protection rule needs the full name with the event.
 #
-# Trust: the job runs the pull request's own code with the runner's Docker socket (scripts/ci/test.sh header, "Trust").
-# That is safe on GitHub's disposable VM: `pull_request` from a fork gets a read-only token and no secrets, and this
-# workflow asks for nothing more (permissions: contents read; no secrets used).
+# Repository variables (Settings > Actions > Variables) and the secret:
+#   CI_GATES_RUNNER   the `runs-on` label of the tests job on a forge other than GitHub: a runner with Docker and the CPUs
+#                     scripts/ci/runner.env names. Not used on GitHub.
+#   CI_ON_PRIVATE     GitHub only: `true` to run on a PRIVATE repository (otherwise the run is skipped there). A skipped
+#                     `gates` satisfies a required check: require it on a private repository only with CI_ON_PRIVATE set.
+#                     Not read elsewhere: off GitHub the run is never skipped for privacy; `config` refuses a public one.
+#   BADGE_GIST_ID     the public gist the README badges read; set it only where badges are published. Unset: this
+#                     repository publishes none. Set it in ONE place, the Jenkinsfile or this variable, not both: two
+#                     builds would write the same gist.
+#   BADGE_GIST_TOKEN  (secret) a token that may write gists, read by the badge step only; required when BADGE_GIST_ID is set.
+#
+# Which runs: every pull request, a push to the repository's DEFAULT branch (no branch is named here), a manual dispatch.
+# A push to another branch skips every job: that branch's CI is its pull request's. The skipped `gates` job of such a push is
+# never called `gates` (`gates-not-run-on-branch-push` where the forge evaluates the name; GitHub lists a skipped job's name
+# expression as written), so the only check called `gates` is the one that ran.
+#
+# Gitea: `config` and `gates` need a runner with the label `ubuntu-latest` (no Docker); without one they wait in the
+# queue with no message.
+#
+# Trust: the tests job runs the pull request's own code with the runner's Docker socket (scripts/ci/test.sh header,
+# "Trust"). That is safe on a throwaway VM per job: on GitHub `pull_request` from a fork gets a read-only token and no
+# secrets. A Gitea runner must be a throwaway VM, the repository private and no fork PR built there: `config` refuses a
+# public repository and a fork PR off GitHub. That check is in the pull request's own copy of this file, so it guards
+# against mistakes, not against someone who may push branches here: only trusted writers may reach the runner.
 #
 # Actions are pinned by commit SHA (a tag can be moved); the comment names the release.
 name: ci
@@ -18,7 +40,6 @@ name: ci
 on:
   pull_request:
   push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -26,18 +47,86 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  # a newer push to a PR replaces its run; every push to main is checked to the end
+  # a newer push to a PR replaces its run; every push to the default branch is checked to the end
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  gates:
-    if: ${{ !github.event.repository.private || vars.CI_ON_PRIVATE == 'true' }}
+  config:
+    if: ${{ (github.server_url != 'https://github.com' || !github.event.repository.private || vars.CI_ON_PRIVATE == 'true') && (github.event_name != 'push' || github.ref_name == github.event.repository.default_branch) }}
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: the runner is named and the build is trusted
+        env:
+          SERVER_URL: ${{ github.server_url }}
+          CI_GATES_RUNNER: ${{ vars.CI_GATES_RUNNER }}
+          REPO_PRIVATE: ${{ github.event.repository.private }}
+          EVENT_NAME: ${{ github.event_name }}
+          REPOSITORY: ${{ github.repository }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          if [ "$SERVER_URL" != "https://github.com" ]; then
+            if [ -z "$CI_GATES_RUNNER" ]; then
+              echo "the repository variable CI_GATES_RUNNER is not set: the runs-on label of the tests job (.github/workflows/ci.yml header)" >&2
+              exit 1
+            fi
+            if [ "$REPO_PRIVATE" != "true" ]; then
+              echo "refused: this repository is not private; off GitHub the tests run the pull request's code on the runner's Docker socket" >&2
+              exit 1
+            fi
+            if [ "$EVENT_NAME" = "pull_request" ] && [ "$HEAD_REPOSITORY" != "$REPOSITORY" ]; then
+              echo "refused: the pull request's head repository '$HEAD_REPOSITORY' is not '$REPOSITORY'; a fork's code is not built off GitHub" >&2
+              exit 1
+            fi
+          fi
+
+  tests:
+    needs: config
+    # a rule by forge, not a fallback: `config` has already refused an empty CI_GATES_RUNNER
+    runs-on: ${{ github.server_url == 'https://github.com' && 'ubuntu-latest' || vars.CI_GATES_RUNNER }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # the secrets stage scans the whole history and refuses a shallow clone
           persist-credentials: false
+      # the log lives outside the checkout (the badges read it); pipefail keeps a red run red through the tee
       - name: scripts/ci/test.sh all
-        run: scripts/ci/test.sh all
+        shell: bash
+        env:
+          LOG_DIR: ${{ runner.temp }}/ci-logs
+        run: |
+          set -euo pipefail
+          mkdir -p "$LOG_DIR"
+          scripts/ci/test.sh all 2>&1 | tee "$LOG_DIR/all.log"
+      - name: README badges
+        if: ${{ github.event_name == 'push' && github.ref_name == github.event.repository.default_branch && vars.BADGE_GIST_ID != '' }}
+        shell: bash
+        env:
+          LOG_DIR: ${{ runner.temp }}/ci-logs
+          BADGE_GIST_ID: ${{ vars.BADGE_GIST_ID }}
+          GIST_TOKEN: ${{ secrets.BADGE_GIST_TOKEN }}
+        run: |
+          set -euo pipefail
+          scripts/ci/badges render "$LOG_DIR/badges" "$LOG_DIR/all.log"
+          scripts/ci/badges publish "$BADGE_GIST_ID" "$LOG_DIR/badges"
+
+  # The one required check; its name is the contract. Green only when config and tests both succeeded: skipped,
+  # cancelled, failed or empty is red.
+  gates:
+    # `gates` only where the job runs: the skipped check of a branch push must not carry the required name (header)
+    name: ${{ github.event_name == 'push' && github.ref_name != github.event.repository.default_branch && 'gates-not-run-on-branch-push' || 'gates' }}
+    needs: [config, tests]
+    if: ${{ always() && (github.server_url != 'https://github.com' || !github.event.repository.private || vars.CI_ON_PRIVATE == 'true') && (github.event_name != 'push' || github.ref_name == github.event.repository.default_branch) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: config and tests succeeded
+        env:
+          CONFIG_RESULT: ${{ needs.config.result }}
+          TESTS_RESULT: ${{ needs.tests.result }}
+        run: |
+          if [ "$CONFIG_RESULT" != success ] || [ "$TESTS_RESULT" != success ]; then
+            echo "config: '$CONFIG_RESULT', tests: '$TESTS_RESULT' — both must be success" >&2
+            exit 1
+          fi

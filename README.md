@@ -245,7 +245,7 @@ titles, comments, column and transition labels, refusals — is shown as written
 
 ## Development
 
-Docker only; nothing is installed on the host.
+Docker only, plus `flock` (util-linux; macOS: `brew install flock`) for the lint image; nothing else is installed on the host.
 
 ```bash
 scripts/ci/test.sh all                # lint, Ruby on SQLite and Postgres, React, audit, secrets — what CI runs
@@ -257,13 +257,20 @@ scripts/hooks/run sign                # once per worktree, and after every chang
 The single suites, formatting and lint rules, coverage floors and the hooks:
 [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
 
-**CI**: two runners, one script. GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs
-`scripts/ci/test.sh all` on `ubuntu-latest` for every pull request, forks included, and every push to `main` — the
-check `gates` (workflow `ci`); Jenkins is the maintainer's runner (`Jenkinsfile`, status `jenkins/ci`, which also refreshes the
-badges). The Actions job runs on public repositories only; a private copy (a
-private local repo, a private fork) skips it — no minutes spent — unless its repository variable `CI_ON_PRIVATE` is `true`. While a
-repository is private the check shows as skipped, and a skipped check satisfies a required one: there, require `gates`
-only with `CI_ON_PRIVATE` set.
+**CI**: two forges, one workflow, one script. [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs
+`scripts/ci/test.sh all` on GitHub Actions (`ubuntu-latest`, every pull request, forks included, and every push to the
+default branch) and on Gitea Actions (which reads the same file; the runner is the label in the repository variable
+`CI_GATES_RUNNER`, required there and unused on GitHub). The one required check is `gates` (workflow `ci`): green only
+when the config job and the tests both succeeded (a push to another branch skips every job, and its skipped `gates` is never called `gates`
+(`gates-not-run-on-branch-push` where the forge evaluates it; GitHub lists a skipped job's name expression as written), so the required `gates` is only the run that ran). Jenkins is the maintainer's other runner (`Jenkinsfile`, status
+`jenkins/ci`). On GitHub a private repository skips the workflow unless its variable `CI_ON_PRIVATE` is `true` (a skipped
+check satisfies a required one: there, require `gates` only with `CI_ON_PRIVATE` set); the variable is not read elsewhere.
+Off GitHub the `config` job refuses a public repository and a pull request from a fork; that refusal is in the pull
+request's own copy of the workflow, so it guards against mistakes only: the runner must be reachable by trusted writers
+only. Gitea needs a runner labelled `ubuntu-latest` (no Docker) for `config` and `gates`, else they queue silently, and
+posts `ci / gates (pull_request)` and `ci / gates (push)`: a branch protection rule needs the full name with the event.
+Repository variable `BADGE_GIST_ID` + secret `BADGE_GIST_TOKEN` publish the README badges after a push to the
+default branch; unset, none are published.
 
 **Docker access = root.** `scripts/ci/test.sh` starts containers on the Docker daemon (its socket,
 `/var/run/docker.sock`), and access to the daemon is root on that host; the Ruby stages run the checkout's code as root

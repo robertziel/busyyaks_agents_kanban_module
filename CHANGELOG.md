@@ -8,6 +8,7 @@ All notable changes to busyyaks_agents_kanban_module are recorded here. The form
 
 ### Added
 
+- CI: the one workflow `.github/workflows/ci.yml` also runs on Gitea Actions: jobs `config` · `tests` · `gates` (still the one required check), pushes of the default branch of any name, the tests runner from the repository variable `CI_GATES_RUNNER` off GitHub, README badges from a push to the default branch when `BADGE_GIST_ID` + the secret `BADGE_GIST_TOKEN` are set; off GitHub `config` refuses a public repository and a fork pull request, and the privacy skip (`CI_ON_PRIVATE`) applies on GitHub only, so `gates` never goes green by being skipped; `ruby/test/ci_workflow_test.rb` pins it.
 - `agent_types[].max_cards` (optional, an integer >= 1, never on a lead type): the most open cards one session of the type owns. At its cap a session's next `kanban_create` is ownerless (the lead dispatches it); a claim, an owner pick, a spawn or an adoption beyond it is refused. A worker with `max_cards: 1` works one card.
 - Sub-boards (Schema v21): a card is split into a board of its own (`proj~<card id>`), run there with the whole
   workflow, and returns to the column it came from when every live sub-card is done or cancelled. New host key
@@ -53,6 +54,8 @@ All notable changes to busyyaks_agents_kanban_module are recorded here. The form
 
 ### Fixed
 
+- CI: the skipped `gates` job of a push to a non-default branch is never called `gates` (`gates-not-run-on-branch-push` where the forge evaluates the name; GitHub lists a skipped job's name expression as written): it was a second check run called `gates` (skipped) beside the pull request's green one, and tools reading the required check saw it as red; `ruby/test/ci_workflow_test.rb` pins it.
+- `scripts/lint/image` builds the lint image one process at a time (`flock`, the lookup repeated under the lock): CI's lint and audit stages ran it at once and, on a host without the image, the second build failed with "image … already exists"; `ruby/test/lint_image_test.rb` pins it.
 - The Workflow editor stays open when the board re-renders: each poll closed and reopened its dialog, so a field being typed in lost the focus within seconds.
 
 ## [0.4.0] - 2026-12-03
