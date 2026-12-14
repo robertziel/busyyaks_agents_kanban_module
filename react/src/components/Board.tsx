@@ -1381,7 +1381,13 @@ function CardItem({
       >
         {c.cover && <div className={`kb-cardcover lc-${c.cover}`} aria-hidden="true" />}
         {c.media && (
-          <img className="kb-cardmedia" src={c.media.url} alt={c.media.filename} loading="lazy" draggable={false} />
+          <img
+            className={c.media.content_type === "image/svg+xml" ? "kb-cardmedia kb-svg" : "kb-cardmedia"}
+            src={c.media.url}
+            alt={c.media.filename}
+            loading="lazy"
+            draggable={false}
+          />
         )}
         {c.labels.length > 0 && (
           <button

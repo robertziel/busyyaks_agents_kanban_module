@@ -181,7 +181,12 @@ describe("Board", () => {
 
   it("a card face shows its newest picture attachment (media) so a card is found by its picture; none → no picture", async () => {
     const cards = [
-      card({ id: 1, column: "todo", title: "with a shot", media: { id: 7, filename: "shot.png", url: "/att/7" } }),
+      card({
+        id: 1,
+        column: "todo",
+        title: "with a shot",
+        media: { id: 7, filename: "shot.png", content_type: "image/png", url: "/att/7" },
+      }),
       card({ id: 2, column: "todo", title: "no shot" }),
     ];
     render(<Host api={fakeApi(boardData(coding, cards), cards)} />);
@@ -189,7 +194,23 @@ describe("Board", () => {
     const img = within(face).getByRole("img", { name: "shot.png" });
     expect(img.getAttribute("src")).toBe("/att/7");
     expect(img.getAttribute("draggable")).toBe("false");
+    expect(img).not.toHaveClass("kb-svg");
     expect(within(screen.getByText("no shot").closest("li")!).queryByRole("img")).toBeNull();
+  });
+
+  it("a card face whose newest picture is an SVG draws it on the plate (kb-svg); a PNG's keeps its look", async () => {
+    const cards = [
+      card({
+        id: 1,
+        column: "todo",
+        title: "with a chart",
+        media: { id: 8, filename: "chart.svg", content_type: "image/svg+xml", url: "/att/8" },
+      }),
+    ];
+    render(<Host api={fakeApi(boardData(coding, cards), cards)} />);
+    const face = (await screen.findByText("with a chart")).closest("li")!;
+    const img = within(face).getByRole("img", { name: "chart.svg" });
+    expect(img).toHaveClass("kb-cardmedia", "kb-svg");
   });
 
   it("the board's height is FIXED — a theme token or the window below it; the lists scroll inside (never grows with cards)", () => {

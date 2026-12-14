@@ -362,3 +362,199 @@ describe("the handoff panel and the attachments", () => {
     }
   });
 });
+
+// an SVG is a picture like a PNG — an <img> only — but no screenshot proof for a UI-change handoff
+describe("an SVG attachment", () => {
+  const svg = file(5, "2026-11-18T14:00:00Z", {
+    filename: "bench.svg",
+    content_type: "image/svg+xml",
+    markdown: "![bench.svg](/api/attachments/5)",
+  });
+  const chipEvent: Activity = {
+    id: 40,
+    at: "2026-11-18T14:00:00Z",
+    kind: "comment",
+    author: "agent-1",
+    body: "[bench.svg](/api/attachments/5/download) [run.log](/api/attachments/3/download)",
+    body_html:
+      '<p><a class="kb-file-chip" href="/api/attachments/5/download" data-attachment="5" download>bench.svg</a> ' +
+      '<a class="kb-file-chip" href="/api/attachments/3/download" data-attachment="3" download>run.log</a></p>',
+  };
+
+  it("its tile is an <img> that opens the lightbox; both images carry the SVG class", async () => {
+    renderDialog([...files, svg], [...activity, chipEvent]);
+    const row = await screen.findByRole("list", { name: "Attachments, newest first" });
+    const tile = within(row).getByRole("button", { name: "Open bench.svg" });
+    expect(tile.querySelector("img")?.getAttribute("src")).toBe("/api/attachments/5");
+    expect(tile.querySelector("img")).toHaveClass("kb-svg");
+    fireEvent.click(tile);
+    const img = document.querySelector<HTMLImageElement>(".kb-lightbox img")!;
+    expect([img.getAttribute("src"), img.classList.contains("kb-svg")]).toEqual(["/api/attachments/5", true]);
+    expect(document.querySelector(".kb-lightbox object, .kb-lightbox iframe, .kb-lightbox embed")).toBeNull();
+  });
+
+  it("a PNG's images carry no SVG class", async () => {
+    renderDialog([...files, svg]);
+    const row = await screen.findByRole("list", { name: "Attachments, newest first" });
+    fireEvent.click(within(row).getByRole("button", { name: "Open shot2.png" }));
+    expect(document.querySelector(".kb-lightbox img")).not.toHaveClass("kb-svg");
+    expect(within(row).getByRole("button", { name: "Open shot2.png" }).querySelector("img")).not.toHaveClass("kb-svg");
+  });
+
+  it("its file chip in a comment opens the lightbox; a modifier click keeps the link; a text chip still downloads", async () => {
+    renderDialog([...files, svg], [...activity, chipEvent]);
+    const chip = await screen.findByText("bench.svg", { selector: "a.kb-file-chip" });
+    expect(fireEvent.click(chip, { ctrlKey: true })).toBe(true); // not prevented: the browser follows the link
+    expect(document.querySelector(".kb-lightbox")).toBeNull();
+    expect(fireEvent.click(chip, { metaKey: true })).toBe(true);
+    expect(document.querySelector(".kb-lightbox")).toBeNull();
+    expect(fireEvent.click(await screen.findByText("run.log", { selector: "a.kb-file-chip" }))).toBe(true);
+    expect(document.querySelector(".kb-lightbox")).toBeNull();
+    expect(fireEvent.click(chip)).toBe(false); // prevented: the lightbox opens instead
+    expect(document.querySelector(".kb-lightbox img")?.getAttribute("src")).toBe("/api/attachments/5");
+  });
+
+  it("its picture in a comment gets the SVG class (a viewBox-only SVG has no width of its own); a PNG's does not", async () => {
+    const pics: Activity = {
+      id: 41,
+      at: "2026-11-18T14:00:00Z",
+      kind: "comment",
+      author: "agent-1",
+      body: "x",
+      body_html:
+        '<p><a class="kb-att-img" href="/api/attachments/5" data-attachment="5"><img src="/api/attachments/5" alt="bench.svg" loading="lazy" /></a>' +
+        '<a class="kb-att-img" href="/api/attachments/2" data-attachment="2"><img src="/api/attachments/2" alt="shot2.png" loading="lazy" /></a></p>',
+    };
+    renderDialog([...files, svg], [...activity, pics]);
+    await screen.findByRole("list", { name: "Attachments, newest first" });
+    const imgs = [...document.querySelectorAll<HTMLImageElement>(".kb-md-body a.kb-att-img img")];
+    expect(imgs.map((i) => [i.getAttribute("alt"), i.classList.contains("kb-svg")])).toEqual([
+      ["bench.svg", true],
+      ["shot2.png", false],
+    ]);
+  });
+
+  // the three places the dialog renders server markdown with pictures: description, question / answer, comment
+  const pics =
+    '<p><a class="kb-att-img" href="/api/attachments/5" data-attachment="5"><img src="/api/attachments/5" alt="bench.svg" loading="lazy" /></a>' +
+    '<a class="kb-att-img" href="/api/attachments/2" data-attachment="2"><img src="/api/attachments/2" alt="shot2.png" loading="lazy" /></a></p>';
+  const withPics = (description_html: string, events: Activity[]) => {
+    const cardData: CardData = {
+      card: { ...theCard, attachments: [...files, svg], description: "x", description_html, checklists: [] },
+      activity: events,
+      pings: [],
+      links: [],
+    };
+    const known: Partial<KanbanApi> = {
+      board: () => Promise.resolve(boardData(coding, [theCard])),
+      boardRev: () => Promise.resolve("r1"),
+      card: () => Promise.resolve(cardData),
+      cardRev: () => Promise.resolve("c1"),
+    };
+    const api = new Proxy({} as KanbanApi, {
+      get: (_t, k: string) => (known as Record<string, unknown>)[k] ?? (() => Promise.resolve({})),
+    });
+    render(<Board api={api} me="me" slug="g/r" view={{ card: 7, panel: null, archived: false }} onView={() => {}} />);
+  };
+  const classes = () =>
+    [...document.querySelectorAll<HTMLImageElement>(".kb-md-body a.kb-att-img img")].map((i) => [
+      i.getAttribute("alt"),
+      i.classList.contains("kb-svg"),
+    ]);
+
+  it("its picture in the card description gets the SVG class; a PNG's does not", async () => {
+    withPics(pics, []);
+    await screen.findByRole("list", { name: "Attachments, newest first" });
+    expect(classes()).toEqual([
+      ["bench.svg", true],
+      ["shot2.png", false],
+    ]);
+  });
+
+  it("its picture in a question or an answer gets the SVG class; a PNG's does not", async () => {
+    const q: Activity = {
+      id: 42,
+      at: "2026-11-18T14:00:00Z",
+      kind: "question",
+      author: "agent-1",
+      body: "x",
+      body_html: pics,
+    };
+    withPics("", [q]);
+    await screen.findByRole("list", { name: "Attachments, newest first" });
+    expect(classes()).toEqual([
+      ["bench.svg", true],
+      ["shot2.png", false],
+    ]);
+  });
+
+  it("its picture in the open question (the operator's question box) gets the SVG class; a PNG's does not", async () => {
+    const asked = {
+      ...theCard,
+      needs_operator: true,
+      question: "q",
+      question_html: pics,
+      asked_by: "agent-1",
+      asked: "2026-11-18T13:00:00Z",
+    } as Card;
+    const cardData: CardData = {
+      card: { ...asked, attachments: [...files, svg], description: "", description_html: "", checklists: [] },
+      activity: [],
+      pings: [],
+      links: [],
+    };
+    const known: Partial<KanbanApi> = {
+      board: () => Promise.resolve(boardData(coding, [asked])),
+      boardRev: () => Promise.resolve("r1"),
+      card: () => Promise.resolve(cardData),
+      cardRev: () => Promise.resolve("c1"),
+    };
+    const api = new Proxy({} as KanbanApi, {
+      get: (_t, k: string) => (known as Record<string, unknown>)[k] ?? (() => Promise.resolve({})),
+    });
+    render(<Board api={api} me="me" slug="g/r" view={{ card: 7, panel: null, archived: false }} onView={() => {}} />);
+    const box = await screen.findByRole("region", { name: "Question for you" });
+    expect(
+      [...box.querySelectorAll<HTMLImageElement>("a.kb-att-img img")].map((i) => [
+        i.getAttribute("alt"),
+        i.classList.contains("kb-svg"),
+      ]),
+    ).toEqual([
+      ["bench.svg", true],
+      ["shot2.png", false],
+    ]);
+  });
+
+  it("is no screenshot of a UI-change handoff", async () => {
+    const handed = {
+      ...theCard,
+      column: "human_check",
+      handoff: "2026-11-18T13:00:00Z",
+      handoff_by: "agent-1",
+      pr_url: "https://github.com/g/r/pull/5",
+      ci_url: "https://ci.example/job/5",
+      ui_change: true,
+      qa_html: "<p>x</p>",
+    } as Card;
+    const cardData: CardData = {
+      card: { ...handed, attachments: [svg], description: "", description_html: "", checklists: [] },
+      activity: [],
+      pings: [],
+      links: [],
+    };
+    const known: Partial<KanbanApi> = {
+      board: () => Promise.resolve(boardData(coding, [handed])),
+      boardRev: () => Promise.resolve("r1"),
+      card: () => Promise.resolve(cardData),
+      cardRev: () => Promise.resolve("c1"),
+    };
+    const api = new Proxy({} as KanbanApi, {
+      get: (_t, k: string) => (known as Record<string, unknown>)[k] ?? (() => Promise.resolve({})),
+    });
+    render(<Board api={api} me="me" slug="g/r" view={{ card: 7, panel: null, archived: false }} onView={() => {}} />);
+    await screen.findByRole("list", { name: "Attachments, newest first" });
+    await screen.findByRole("region", { name: "Human Check handoff" });
+    expect(document.querySelector(".kb-handoff-warn")).not.toBeNull();
+    expect(screen.queryByText(/screenshots? in Attachments/)).toBeNull();
+  });
+});

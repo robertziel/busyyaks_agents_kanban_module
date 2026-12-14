@@ -31,7 +31,7 @@ module AgentsKanban
     end
 
     # The one JSON shape (API + MCP). url = the inline view (images, videos) / the file; download_url always downloads.
-    # image: shown as a picture; video: played in the browser's own player.
+    # image: shown as a picture (an SVG too, only ever as an <img>); video: played in the browser's own player.
     def self.json(a, prefix:)
       image = AttachmentPolicy::INLINE_IMAGES.include?(a[:content_type])
       video = AttachmentPolicy::INLINE_VIDEOS.include?(a[:content_type])

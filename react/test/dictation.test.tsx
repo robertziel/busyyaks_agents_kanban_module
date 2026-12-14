@@ -2,7 +2,7 @@
 // the port; Dictate → listening → Stop puts the words into the comment, which Comment sends; Alt+M anywhere in the card does
 // the same; a refused microphone or a failed transcription shows the reason.
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { Board, type DictationApi, type KanbanApi, type MicCapture } from "../src";
 import type { Card, CardData } from "../src/types";
 import { clock, LEVEL_BARS } from "../src/components/MicButton";
@@ -390,7 +390,11 @@ describe("comment dictation", () => {
     let frameId = 0;
     vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => frames.push([++frameId, f]) && frameId);
     vi.stubGlobal("cancelAnimationFrame", (id: number) => (frames = frames.filter(([n]) => n !== id)));
-    const t0 = performance.now();
+    // one clock for the test and for MicButton (which takes its own t0 when recording starts): a slow render between
+    // the two (a loaded host) would shift the time the pill shows
+    const t0 = 1_000;
+    const now = vi.spyOn(performance, "now").mockReturnValue(t0);
+    onTestFinished(() => now.mockRestore()); // also when an assertion below fails: the next tests get the real clock
     const run = (ms: number) => {
       const due = frames;
       frames = [];
@@ -446,6 +450,7 @@ describe("comment dictation", () => {
     expect(bar(3)).toBeLessThan(0.01);
     run(65_900);
     expect(button.querySelector(".mic-time")).toHaveTextContent("1:05");
+    now.mockRestore();
 
     fireEvent.click(button);
     await screen.findByText("transcribing…");

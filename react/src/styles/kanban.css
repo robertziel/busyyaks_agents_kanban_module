@@ -1089,6 +1089,12 @@
   object-position: top;
   background: var(--ak-panel-2);
 }
+/* an SVG on the face: drawn whole on a white plate (a transparent drawing with dark text stays readable in the dark skin) */
+.ak-root .kb-cardmedia.kb-svg {
+  object-fit: contain;
+  object-position: center;
+  background: #fff;
+}
 .ak-root .kb-cardcover + .kb-cardmedia {
   margin-top: -6px;
 }
@@ -3459,6 +3465,15 @@
   object-fit: cover;
   display: block;
 }
+/* an SVG: drawn whole (never cropped) on a white plate — a transparent drawing with dark text stays readable in the dark skin */
+.ak-root .kb-tile-img img.kb-svg {
+  object-fit: contain;
+  background: #fff;
+}
+/* the one row is the tile's whole height: an SVG taller than the tile (or with no size) is scaled into it, not cropped */
+.ak-root .kb-tile-img:has(img.kb-svg) {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
 .ak-root .kb-tile-file {
   cursor: pointer;
   position: relative;
@@ -3708,6 +3723,14 @@
   background: var(--ak-panel-2);
   box-shadow: var(--ak-shadow-card);
 }
+/* an SVG with only a viewBox, or no size at all, has no size of its own to show at (300x150, or nothing): it takes the
+   lightbox's width and its own ratio, capped by the shared max-height; an SVG with a width / height does the same */
+.ak-root .kb-lightbox img.kb-svg {
+  width: min(calc(100vw - 32px), 1400px);
+  height: auto; /* the drawing's own ratio; the shared max-height above caps it */
+  object-fit: contain;
+  background: #fff;
+}
 .ak-root .kb-lightbox figcaption {
   display: flex;
   align-items: center;
@@ -3812,6 +3835,15 @@
     inset 0 0 0 0.5px var(--ak-line),
     var(--ak-shadow-thumb);
   background: var(--ak-mat-fill-2);
+}
+/* an SVG with only a viewBox has no width of its own, and a percentage cap on it collapses it to nothing: it gets one */
+.ak-root .md a.kb-att-img img.kb-svg {
+  width: 420px;
+  object-fit: contain;
+  background: #fff;
+}
+.ak-root .md .kb-att-strip a.kb-att-img img.kb-svg {
+  width: 132px;
 }
 .ak-root .md a.kb-file-chip {
   display: inline-flex;

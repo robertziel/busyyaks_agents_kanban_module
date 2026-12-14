@@ -431,10 +431,14 @@ class StoreTest < Minitest::Test
     assert_match(/pr_url is required/, assert_raises(Invalid) { kb.handoff(id, **ok, pr_url: "", ui_change: false) }.message)
     assert_raises(Invalid) { kb.handoff(id, **ok, ci_url: "javascript:x", ui_change: false) }
     assert_match(/attach screenshots first/, assert_raises(Invalid) { kb.handoff(id, **ok, ui_change: true) }.message)
+    # an SVG is shown like a picture, but it is no screenshot proof
+    kb.attachments_t.insert(card_id: id, filename: "chart.svg", content_type: "image/svg+xml", size: 10, sha256: "y" * 64,
+                            stored_path: "/tmp/y", uploaded_by: "claude-shop-lead", created_at: 1)
+    assert_match(/attach screenshots first/, assert_raises(Invalid) { kb.handoff(id, **ok, ui_change: true) }.message)
     kb.attachments_t.insert(card_id: id, filename: "after.png", content_type: "image/png", size: 10, sha256: "x" * 64,
                             stored_path: "/tmp/x", uploaded_by: "claude-shop-lead", created_at: 1)
     # card 646: a qa that embeds or links the card's own attachment is refused, nothing written — it shows in Attachments
-    shot = kb.attachments_t.where(card_id: id).get(:id)
+    shot = kb.attachments_t.where(card_id: id, filename: "after.png").get(:id)
     pfx = kb.config.attachment_url_prefix
     ["![after.png](#{pfx}/#{shot})", "[after.png](#{pfx}/#{shot}/download)",
      "![after.png](https://board.example.com#{pfx}/#{shot})", "![a](#{pfx}/#{shot} \"shot\")", "![a](<#{pfx}/#{shot}>)",

@@ -345,7 +345,7 @@ export type Card = {
   description_html?: string;
   checklists?: Checklist[];
 };
-export type CardMedia = { id: number; filename: string; url: string };
+export type CardMedia = { id: number; filename: string; content_type: string; url: string };
 export type ChecklistItem = {
   id: number;
   body: string;
@@ -466,7 +466,7 @@ export type Attachment = {
   content_type: string;
   size: number;
   sha256: string;
-  image: boolean; // png/jpeg/gif/webp: shown inline as a picture
+  image: boolean; // png/jpeg/gif/webp/svg: shown inline as a picture (an SVG only as an <img>)
   video: boolean; // mp4/webm: played inline in the browser's player; anything neither image nor video only downloads
   uploaded_by: string;
   created: string;

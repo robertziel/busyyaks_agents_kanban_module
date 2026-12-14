@@ -615,13 +615,17 @@ module AgentsKanban
       end
     end
 
-    # The bytes to serve: [200, {path:, row:, inline:}] (inline = a picture or a video may render in the browser) or 404.
+    # The bytes to serve: [200, {path:, row:, inline:, headers:}] or 404. inline = a picture or a video may render in the
+    # browser. headers = the Content-Type, Content-Security-Policy and nosniff the host MUST send with the bytes
+    # (AttachmentPolicy.headers; an inline SVG gets a looser CSP than the sandbox-only one, still without script),
+    # inline and download alike.
     def attachment_file(id, download: false)
       a = @attachments.find(id) or return not_found("no attachment #{id}")
       return not_found("attachment #{a[:id]} was deleted") if a[:deleted_at]
 
       path = @attachments.path!(a)
-      [200, { path: path, row: a, inline: !download && AttachmentPolicy::INLINE.include?(a[:content_type]) }]
+      inline = !download && AttachmentPolicy::INLINE.include?(a[:content_type])
+      [200, { path: path, row: a, inline: inline, headers: AttachmentPolicy.headers(a[:content_type], inline: inline) }]
     rescue Invalid => e
       not_found(e.message)
     end
