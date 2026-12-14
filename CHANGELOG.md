@@ -8,6 +8,7 @@ All notable changes to busyyaks_agents_kanban_module are recorded here. The form
 
 ### Added
 
+- `agent_types[].max_cards` (optional, an integer >= 1, never on a lead type): the most open cards one session of the type owns. At its cap a session's next `kanban_create` is ownerless (the lead dispatches it); a claim, an owner pick, a spawn or an adoption beyond it is refused. A worker with `max_cards: 1` works one card.
 - Sub-boards (Schema v21): a card is split into a board of its own (`proj~<card id>`), run there with the whole
   workflow, and returns to the column it came from when every live sub-card is done or cancelled. New host key
   `sub_boards`, column type `split`, MCP tool `kanban_split`, `Api#split`, `cards.split_from` / `boards.branch`; sessions

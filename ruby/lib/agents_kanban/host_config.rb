@@ -38,7 +38,11 @@ module AgentsKanban
   #                             the operator's Launch bar never offers the type and Api#launch refuses it — only its
   #                             lead's kanban_spawn starts one (a worker for a card). `launch_label` (optional, null =
   #                             the label): the Launch bar button's text ("Launch team lead"), the label staying the
-  #                             type's name everywhere else.
+  #                             type's name everywhere else. `max_cards` (optional, null = no cap; else an integer >= 1,
+  #                             never on a lead type): the most OPEN cards one session of the type owns (Store#open_cards_of)
+  #                             — a worker: 1, one worker per card. A session at its cap creates its next card ownerless
+  #                             (the lead dispatches it) and is refused a claim, an owner pick, a spawn or an adoption
+  #                             beyond it.
   #   concurrency               {max_sessions}: registered agent sessions running at once on the host (0 = no cap)
   #   owner_sessions            null (the host's rule) or session-name globs a card may be owned by
   #   table_prefix              namespaces the engine's tables ("" = the unprefixed names busyyaks started with)
@@ -94,9 +98,9 @@ module AgentsKanban
     LAUNCHER_COMMAND = /\A[A-Za-z0-9_][A-Za-z0-9_.\/-]{0,200}\z/
     Launcher = Struct.new(:key, :label, :kind, :command, :args, :via_shell, keyword_init: true)
     AGENT_TYPE_KEYS = %w[key label launchers model prompt agent_name session_name takes max max_per_project].freeze
-    OPTIONAL_AGENT_TYPE_KEYS = %w[under standalone launchable launch_label].freeze
+    OPTIONAL_AGENT_TYPE_KEYS = %w[under standalone launchable launch_label max_cards].freeze
     AgentType = Struct.new(:key, :label, :launchers, :model, :prompt, :agent_name, :session_name, :takes, :max,
-                           :max_per_project, :under, :standalone, :launchable, :launch_label, keyword_init: true) do
+                           :max_per_project, :under, :standalone, :launchable, :launch_label, :max_cards, keyword_init: true) do
       # The launcher key a start runs: the one named (refused unless the type lists it), or the type's ONLY launcher.
       # Several and none named → refused with the list: the code never picks one of them.
       def launcher!(key) = registered_launcher!(key)
@@ -564,6 +568,12 @@ module AgentsKanban
 
       leads = list.filter_map(&:under).uniq
       list.each do |t|
+        next unless t.max_cards && leads.include?(t.key)
+
+        raise ConfigError, "agent_types[#{t.key}].max_cards: a lead type owns many cards by design (it routes them) — " \
+                           "cap the types under it instead"
+      end
+      list.each do |t|
         next if t.under || t.standalone || leads.include?(t.key)
 
         raise ConfigError, "agent_types[#{t.key}] runs without a lead: give it `under: <lead type>`" \
@@ -637,6 +647,10 @@ module AgentsKanban
       placeholders!(sname, SESSION_NAME_VARS, "#{where}.session_name")
       raise ConfigError, "#{where}.session_name must contain {slug} (the tmux session is named after its board)" \
         unless sname.include?("{slug}")
+      max_cards = v["max_cards"]
+      unless max_cards.nil? || (max_cards.is_a?(Integer) && max_cards >= 1)
+        raise ConfigError, "#{where}.max_cards must be null (no cap) or an integer >= 1"
+      end
       %w[max max_per_project].each do |k|
         raise ConfigError, "#{where}.#{k} must be null, 0 (no cap) or an integer >= 1" \
           unless v[k].nil? || (v[k].is_a?(Integer) && v[k] >= 0)
@@ -645,7 +659,8 @@ module AgentsKanban
         key: v["key"], label: str!(v["label"], "#{where}.label"), launchers: ls.dup.freeze, model: model, prompt: v["prompt"],
         agent_name: name, session_name: sname, takes: takes!(v["takes"], "#{where}.takes"),
         max: v["max"]&.nonzero?, max_per_project: v["max_per_project"]&.nonzero?, under: under,
-        standalone: standalone, launchable: launchable, launch_label: launch_label&.freeze
+        standalone: standalone, launchable: launchable, launch_label: launch_label&.freeze,
+        max_cards: max_cards
       ).freeze
     end
 
