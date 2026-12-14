@@ -296,6 +296,9 @@ export type Card = {
   // approved by the operator in a gate whose next step is its agent's: not waiting for you — where the
   // agent takes it next (final = into the done column: it merges); null/absent = not such a card
   carried_on?: CarriedOn | null;
+  // the operator's ACKNOWLEDGE of this wait: the card keeps its column and no longer counts as waiting for
+  // them until the wait changes (a move, a handoff, an approval); null/absent = not acknowledged
+  acknowledged?: { at: string; by: string } | null;
   // its place among the cards approved into the same column: by priority, then the oldest approval — the
   // order their agents carry them on (merge); order only, nothing is refused for it. null/absent = not approved there
   approved_queue?: ApprovedQueue | null;
@@ -542,6 +545,9 @@ export type BoardData = {
   external: number;
   // gate cards the operator approved that their agent carries on: shown apart, never counted as waiting
   approved: number;
+  // gate cards the operator acknowledged (card 907): kept in their column, never counted as waiting for them (absent on
+  // a host without acknowledge)
+  acknowledged?: number;
   // cards waiting for a worker (card 612) and for nobody else: the lead's to hand out, never counted as waiting for you
   workerless?: number;
   flagged: number;

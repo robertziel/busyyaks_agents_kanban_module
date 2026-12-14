@@ -55,6 +55,9 @@ export interface KanbanApi {
   // optional: the operator splits a card into a sub-board of its own (branch = what its sub-PRs target); absent =
   // the host offers no sub-boards: no button
   split?: (id: number, branch: string) => Promise<SplitResult>;
+  // optional: the operator ACKNOWLEDGES a card's wait in a gate / undoes it (card 907): the card keeps its column and
+  // stops counting as waiting for them until the wait changes (absent = the host offers none: no button)
+  acknowledge?: (id: number, acknowledged: boolean) => Promise<CardData>;
   setOwner(id: number, session: string): Promise<CardData>; // "" clears
   // force: the operator's Force — approve without the green-CI gate (the gate column's requires_green_ci); only with approved true
   approve(id: number, approved: boolean, force?: boolean): Promise<CardData>;

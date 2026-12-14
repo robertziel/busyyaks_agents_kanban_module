@@ -321,6 +321,8 @@ export const en = {
   "card.waitsFor": "⧗ waits for #{cards}",
   "card.approvedTitle": "approved by {by} — its agent moves it on",
   "card.approvedCarriedTitle": "approved by {by} — its agent moves it on: not waiting for you",
+  "card.acknowledged": "acknowledged",
+  "card.acknowledgedTitle": "acknowledged by {by} at {at}",
   "card.approved": "approved",
   "card.ownerGoneTitle": "owner session {session} is gone — the watchdog releases the card",
   "card.ownerTitle": "owner session {session}: comments are typed into it",

@@ -307,6 +307,8 @@ export const ja: Translation<typeof en, "ja"> = {
   "card.waitsFor": "⧗ #{cards} 待ち",
   "card.approvedTitle": "{by} が承認 — エージェントが先へ進めます",
   "card.approvedCarriedTitle": "{by} が承認 — エージェントが先へ進めます: あなたを待っていません",
+  "card.acknowledged": "確認済み",
+  "card.acknowledgedTitle": "{by} が確認済み（{at}）",
   "card.approved": "承認済み",
   "card.ownerGoneTitle": "所有セッション {session} がありません — ウォッチドッグがカードを解放します",
   "card.ownerTitle": "所有セッション {session}: コメントはここに入力されます",

@@ -182,6 +182,11 @@ export const en = {
   "side.splitGo": "Split",
   "side.splitRule":
     "A git branch name: letters, digits, . _ / - (starts with a letter or digit, at most {max} characters)",
+  "side.acknowledge": "Acknowledge",
+  "side.undoAcknowledge": "Undo acknowledge",
+  "side.acknowledgeTitle":
+    "Stops counting this wait as waiting for you. The card stays in its column and its agent keeps working; it counts again when something new happens (a move, a handoff, an approval).",
+  "side.undoAcknowledgeTitle": "Counts this wait as waiting for you again.",
   "side.waitsFor": "waits for {card}",
   "side.parentCard": "card #{id}",
   "side.parentNotDone": " · not done",

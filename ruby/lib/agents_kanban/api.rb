@@ -121,15 +121,15 @@ module AgentsKanban
           { project: p[:slug], columns: columns_json(b), columns_order: b.keys, waiting_columns: b.waiting,
             counts: c, total: c.values.sum, waiting: waits.waiting[p[:slug]], held: waits.held[p[:slug]],
             external: waits.external[p[:slug]], approved: waits.approved[p[:slug]], flagged: flagged[p[:slug]] || 0,
-            workerless: waits.workerless[p[:slug]],
+            workerless: waits.workerless[p[:slug]], acknowledged: waits.acknowledged[p[:slug]],
             backlog_md: bm, }
         end
         tpl = boards[Board::TEMPLATE]
         [200, { columns: columns_json(tpl), columns_order: tpl.keys, waiting_columns: tpl.waiting,
                 waiting: rows.sum { |b| b[:waiting] }, held: rows.sum { |b| b[:held] },
                 external: rows.sum { |b| b[:external] }, approved: rows.sum { |b| b[:approved] },
-                workerless: rows.sum { |b| b[:workerless] }, boards: rows.sort_by { |b|
- [-b[:total], b[:project]] }, },]
+                workerless: rows.sum { |b| b[:workerless] }, acknowledged: rows.sum { |b| b[:acknowledged] },
+                boards: rows.sort_by { |b| [-b[:total], b[:project]] }, },]
       end
     end
 
@@ -166,6 +166,8 @@ module AgentsKanban
                 held: aside.call(w.held), external: aside.call(w.external), approved: aside.call(w.approved),
                 # card 612: the cards waiting for a worker — the lead's to hand out, never counted as needs-you
                 workerless: aside.call(w.workerless),
+                # card 907: gate cards the operator acknowledged (Store#acknowledge) — kept in their column, never in total
+                acknowledged: aside.call(w.acknowledged),
                 launch_failures: @store.launch_failures(slugs),
                 lead_ends: @store.lead_ends(slugs), },]
       end
@@ -188,6 +190,7 @@ module AgentsKanban
         [200, body.merge(columns_order: b.keys, waiting_columns: b.waiting, listened_columns: b.listened,
                          waiting: w.waiting[p[:slug]], held: w.held[p[:slug]], external: w.external[p[:slug]],
                          approved: w.approved[p[:slug]], flagged: flagged, workerless: w.workerless[p[:slug]],
+                         acknowledged: w.acknowledged[p[:slug]],
                          # the progress watch: N min, what counts as progress here (null = off)
                          progress_watch: @store.progress_watch_json,
                          priorities: @config.priorities, label_colors: @config.label_colors,
@@ -290,6 +293,16 @@ module AgentsKanban
       refusing do
         only!(b, ["on_hold"])
         [200, card_body(@store.hold(c[:id], on_hold: flag!(b, "on_hold"), by: by))]
+      end
+    end
+
+    # {acknowledged: true|false} → the card's gate wait acknowledged / the acknowledgement undone (Store#acknowledge, card 907)
+    # → the card body. Strict like hold: an unknown field or a non-boolean is 422.
+    def acknowledge(id, b, by:)
+      c = card!(id) or return not_found("no card #{id}")
+      refusing do
+        only!(b, ["acknowledged"])
+        [200, card_body(@store.acknowledge(c[:id], acknowledged: flag!(b, "acknowledged"), by: by))]
       end
     end
 
@@ -759,7 +772,9 @@ module AgentsKanban
         # (the one predicate, Store#carried_on_json) — where the agent takes it next; an approved card nobody owns
         # waits here with carried_on null
         approved: Store.iso(c[:approved_at]), approved_by: c[:approved_by], owner_session: c[:owner_session],
-        carried_on: @store.carried_on_json(c, b), }
+        carried_on: @store.carried_on_json(c, b),
+        # card 907: {at, by} when the operator acknowledged this wait (null = not)
+        acknowledged: c[:ack_at] && { at: Store.iso(c[:ack_at]), by: c[:ack_by] }, }
     end
 
     # The question's first non-blank line as plain text (markdown emphasis / code / heading marks dropped), ≤ 160 chars.

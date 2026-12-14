@@ -560,7 +560,9 @@ module AgentsKanban
     # approved: {slug => [card]} — the gate cards the operator approved whose agent carries them on (carried_on?)
     # workerless: {slug => [card]} — the cards waiting for a worker (card 612) the watch has not escalated yet: the lead's
     # to hand out, not the operator's
-    WaitingCards = Struct.new(:by_slug, :boards, :held, :external, :approved, :workerless)
+    # acknowledged: {slug => [card]} — the gate cards the operator acknowledged (card 907: they keep their column, no longer
+    # counted as waiting for the operator); since = when
+    WaitingCards = Struct.new(:by_slug, :boards, :held, :external, :approved, :workerless, :acknowledged)
 
     # Live cards of these projects waiting for the operator: the ones flagged needs_operator (a question asked, a
     # dialog on the owner's screen) in whatever column they sit, and the cards in their boards' WAITING columns (a
@@ -580,6 +582,8 @@ module AgentsKanban
       external, rest = all.partition { |c| external?(c) }
       held, rest = rest.partition { |c| c[:gate_hold] && !flagged?(c) }
       approved, rest = rest.partition { |c| carried_on?(c, boards[c[:project_slug]], c[:gate_hold]) }
+      # precedence: question > external > CI held > carried_on > acknowledged (what still waits keeps `waiting`)
+      acknowledged, rest = rest.partition { |c| acknowledged?(c, boards[c[:project_slug]]) && !c[:waiting] }
       # a card waiting for a worker that waits for nobody else (its gate holds, asks nothing) is the lead's, not yours
       workerless, list = rest.partition { |c| c[:waiting_for_worker] && !c[:waiting] }
       acts = activity_t.where(card_id: list.map { |c| c[:id] }, kind: %w[move create])
@@ -588,6 +592,7 @@ module AgentsKanban
         .group_by { |a| a[:card_id] }
       external.each { |c| c[:since] = flag_since(c) }
       approved.each { |c| c[:since] = c[:approved_at] }
+      acknowledged.each { |c| c[:since] = c[:ack_at] }
       workerless.each { |c| c[:since] = c[:worker_wait_at] }
       list.each do |c|
         c[:since] = flag_since(c) || (c[:progress_stale] && c[:progress_stale_at]) ||
@@ -601,7 +606,8 @@ module AgentsKanban
       WaitingCards.new(sorted.group_by { |c| c[:project_slug] }, boards, held.group_by { |c| c[:project_slug] },
                        external.sort_by { |c| [c[:since], c[:id]] }.group_by { |c| c[:project_slug] },
                        approved.sort_by { |c| [c[:since], c[:id]] }.group_by { |c| c[:project_slug] },
-                       workerless.sort_by { |c| [c[:since] || 0, c[:id]] }.group_by { |c| c[:project_slug] })
+                       workerless.sort_by { |c| [c[:since] || 0, c[:id]] }.group_by { |c| c[:project_slug] },
+                       acknowledged.sort_by { |c| [c[:since], c[:id]] }.group_by { |c| c[:project_slug] })
     end
 
     # The cross-cutting flags (SPEC § 4): a flagged card keeps its column, waits for the operator (or the world) and
@@ -618,9 +624,15 @@ module AgentsKanban
     # now) and is not only blocked_external (that waits for the world).
     # A card the progress watch escalated to its last step (progress_stale) waits for the operator too.
     def waits_for_operator?(c, b, hold)
-      needs_operator?(c) || (!external?(c) && hold.nil? && !carried_on?(c, b, hold) && b.waiting.include?(c[:column])) ||
+      needs_operator?(c) ||
+        (!external?(c) && hold.nil? && !carried_on?(c, b, hold) && b.waiting.include?(c[:column]) && !acknowledged?(c, b)) ||
         !progress_stale(c, b).nil? || !worker_stale(c, b).nil?
     end
+
+    # The operator acknowledged this wait (Store#acknowledge, card 907) and it still holds: the card sits in a waiting
+    # column. Only the "sits in a waiting column" clause of waits_for_operator? reads it — a question, the progress watch's
+    # last step and the worker watch's still count, and every write that changes the wait clears it.
+    def acknowledged?(c, b) = !c[:ack_at].nil? && b.waiting.include?(c[:column])
 
     # Approved and carried on by its agent: a card in a waiting gate the operator approved, whose next step is
     # an agent's named transition (Board#agent_next) — e.g. Awaiting merge after the final Approve, while its agent
@@ -748,7 +760,9 @@ module AgentsKanban
             created_by: c[:created_by], created: iso(c[:created_at]), updated: iso(c[:updated_at]),
             archived: iso(c[:archived_at]),
             # the operator's ON HOLD (Store#hold): {at, by} | nil
-            on_hold: c[:on_hold_at] && { at: iso(c[:on_hold_at]), by: c[:on_hold_by] }, }
+            on_hold: c[:on_hold_at] && { at: iso(c[:on_hold_at]), by: c[:on_hold_by] },
+            # the operator's ACKNOWLEDGE of this wait (Store#acknowledge, card 907): {at, by} | nil
+            acknowledged: c[:ack_at] && { at: iso(c[:ack_at]), by: c[:ack_by] }, }
       j[:transitions] = c[:transitions] || []
       return j unless description
 
@@ -1291,7 +1305,7 @@ module AgentsKanban
       by = who!(by)
       @db.transaction do
         if archived
-          cards.where(id: c[:id]).update(archived_at: @clock.call, updated_at: @clock.call)
+          cards.where(id: c[:id]).update(archived_at: @clock.call, updated_at: @clock.call, ack_at: nil, ack_by: nil)
           renumber_column(c[:project_slug], c[:column])
         else
           at_end = live(c[:project_slug]).where(column: c[:column]).count
@@ -1334,7 +1348,7 @@ module AgentsKanban
       @db.transaction do
         if on_hold
           cards.where(id: c[:id]).update(on_hold_at: now, on_hold_by: by, owner_session: nil, owner_socket: nil,
-                                         assignee: nil, updated_at: now)
+                                         assignee: nil, updated_at: now, ack_at: nil, ack_by: nil) # hold ends it (card 907)
           pings_t.where(card_id: c[:id], status: "pending").update(status: "failed", error: "card put on hold",
                                                                     done_at: now)
           renumber_column(c[:project_slug], c[:column])
@@ -1354,6 +1368,54 @@ module AgentsKanban
     end
 
     def on_hold?(c) = !c[:on_hold_at].nil?
+
+    # ── acknowledge: the operator stops a gate wait from counting as waiting for them ────────────────
+
+    # ACKNOWLEDGE (card 907): the operator presses it on a card waiting in a gate (a waiting column) — e.g. it waits for a
+    # PR merge or a human review they will do later. The card keeps its column, owner session, assignee, position,
+    # approval step and CI watch; it only stops counting as waiting for the operator (card JSON `waiting`, the counts, the
+    # waiting list: it moves to their `acknowledged` group). NOT On hold (Store#hold): the card stays on the board and in
+    # every agent's sight. Operator only, no tool. Pressing it (false → true only) tells the card's owner session once,
+    # so it sends no reminder about this wait; undoing it tells nobody.
+    # It covers THIS wait: it ends by itself, in the write that changes the
+    # wait — a move to another column (any actor; a reorder inside the column keeps it), any handoff (in place too), an
+    # approval, putting the card on hold, archiving it — and can be undone (acknowledged: false) any time. A question
+    # open on the card, the progress watch's last step and the worker watch's still count as waiting.
+    # Refused on an archived card, a card on hold, a session board's card, a card outside the waiting columns, a card with
+    # an open question (answer it) and a card blocked externally (it waits for the world). Same value again = no-op.
+    def acknowledge(id, by:, acknowledged: true)
+      c = card!(id)
+      return c if acknowledged == !c[:ack_at].nil?
+
+      b = board_of(c[:project_slug])
+      by = who!(by)
+      unless acknowledged
+        @db.transaction do
+          cards.where(id: c[:id]).update(ack_at: nil, ack_by: nil, updated_at: @clock.call)
+          log(c[:id], "acknowledge", "undid the acknowledgement of the wait in #{b.label(c[:column])}", by)
+        end
+        return card(id)
+      end
+      acknowledge_check!(c, b)
+      now = @clock.call
+      @db.transaction do
+        cards.where(id: c[:id]).update(ack_at: now, ack_by: by, updated_at: now)
+        log(c[:id], "acknowledge", "acknowledged the wait in #{b.label(c[:column])}", by)
+        enqueue_ping(card!(id), "acknowledge", by, "")
+      end
+      card(id)
+    end
+
+    def acknowledge_check!(c, b)
+      raise Invalid, "card ##{c[:id]} is archived" if c[:archived_at]
+      raise Invalid, "card ##{c[:id]} is on hold" if on_hold?(c)
+      raise Invalid, "card ##{c[:id]} is on a session board: only its session acts there" if session_slug?(c[:project_slug])
+      raise Invalid, "card ##{c[:id]} has an open question: answer it" if needs_operator?(c)
+      raise Invalid, "card ##{c[:id]} is blocked externally: it waits for the world, not for you" if external?(c)
+      return if b.waiting.include?(c[:column])
+
+      raise Invalid, "card ##{c[:id]} is in #{b.label(c[:column])}: not a waiting column (a gate)"
+    end
 
     # ── parents (dependencies): a card waits for its parent ───────────────────────────────────────
 
@@ -1635,7 +1697,7 @@ module AgentsKanban
       unresolved = summary && (summary["needs_human"] + summary["open"])
       @db.transaction do
         cards.where(id: c[:id]).update(qa_notes: qa, pr_url: pr, ci_url: ci, ui_change: ui_change, handoff_at: @clock.call,
-                                       handoff_by: by, updated_at: @clock.call,
+                                       handoff_by: by, updated_at: @clock.call, ack_at: nil, ack_by: nil, # a new wait
                                        gate_head: green.is_a?(Hash) ? green[:head] : nil,
                                        gate_state: handoff_gate_state(green))
         parts = ["handed to #{b.label(target)}#{' again (in place)' if in_place}:"]
@@ -1725,7 +1787,8 @@ module AgentsKanban
       rebase = green && rebase_of!(c, green)
       unasked = force && b.green_ci_step?(step)
       @db.transaction do
-        cards.where(id: c[:id]).update(approved_at: @clock.call, approved_by: by, updated_at: @clock.call)
+        cards.where(id: c[:id]).update(approved_at: @clock.call, approved_by: by, updated_at: @clock.call, ack_at: nil,
+                                       ack_by: nil) # an approval ends an acknowledged wait (card 907)
         log(c[:id], "approve",
             "#{approval_note(b, step)} (approved in #{b.label(c[:column])})#{' (forced: CI not asked)' if unasked}", by)
         rebase_mark!(c, green, rebase, by) if rebase
@@ -2705,6 +2768,12 @@ module AgentsKanban
                "#{tag} New comment on card ##{c[:id]} \"#{c[:title]}\" (#{b.label(c[:column])}, #{c[:project_slug]}) " \
                "by #{author}:\n\n#{clip}\n\n" \
                "Read the card with kanban_card id=#{c[:id]}, act on it, and reply with kanban_comment."
+             when "acknowledge"
+               "#{tag} #{author} acknowledged card ##{c[:id]} \"#{c[:title]}\" (#{b.label(c[:column])}, " \
+               "#{c[:project_slug]}): the operator knows it waits there, so do not remind them of this wait. " \
+               "This acknowledgement needs no reply and no move; carry on when something new happens (a comment, red CI, " \
+               "a conflict, an approval). It ends by itself when the wait changes: kanban_card id=#{c[:id]} " \
+               "shows `acknowledged` while it holds."
              when "ci_idle", "pr_closed", "progress", "rebase_cleared", "sub_board_done"
                "#{tag} #{body}"
              when "lead_dispatch"
@@ -2813,6 +2882,7 @@ module AgentsKanban
     # own: it never waits for the worker's turn, and a worker's pending pings never hold it back (next_pings).
     LEAD_PINGS = %w[lead_ask lead_handoff lead_block lead_session_end lead_progress lead_dispatch].freeze
     OPERATOR_COMMENT = "operator_comment"
+    # "acknowledge" is deliberately not here: it is not urgent and must not pass an answer or an approval
     OPERATOR_PINGS = ["answer", "approve", "move", "relay", OPERATOR_COMMENT].freeze
     # next_pings' order: a row that may sit in the input, the operator's rows, lead events, the rest
     PING_RANK_TYPED = 0
@@ -3120,7 +3190,9 @@ module AgentsKanban
     # {slug => n} of cards only blocked_external (external?), in any column.
     # `approved` = {slug => n} of gate cards the operator approved whose agent carries them on (carried_on?).
     # `workerless` = {slug => n} of cards waiting for a worker and for nobody else (card 612).
-    WaitingCounts = Struct.new(:waiting, :held, :external, :approved, :workerless)
+    # `acknowledged` = {slug => n} of gate cards the operator acknowledged (card 907; a question, a hold, external or a
+    # carrying agent come first).
+    WaitingCounts = Struct.new(:waiting, :held, :external, :approved, :workerless, :acknowledged)
 
     def waiting_counts(slugs, boards: nil)
       rows = cards.where(archived_at: nil, on_hold_at: nil, project_slug: slugs.to_a).all
@@ -3132,6 +3204,7 @@ module AgentsKanban
       external = Hash.new(0)
       approved = Hash.new(0)
       workerless = Hash.new(0)
+      acknowledged = Hash.new(0)
       rows.each do |r|
         workerless[r[:project_slug]] += 1 if waiting_for_worker?(r, boards[r[:project_slug]]) &&
                                              !waits_for_operator?(r, boards[r[:project_slug]], holds[r[:id]])
@@ -3143,9 +3216,11 @@ module AgentsKanban
           held[r[:project_slug]] += 1
         elsif carried_on?(r, boards[r[:project_slug]])
           approved[r[:project_slug]] += 1
+        elsif acknowledged?(r, boards[r[:project_slug]])
+          acknowledged[r[:project_slug]] += 1
         end
       end
-      WaitingCounts.new(waiting, held, external, approved, workerless)
+      WaitingCounts.new(waiting, held, external, approved, workerless, acknowledged)
     end
 
     # ── a lead is never a card's assignee; it gives each waiting card to a worker (card 612) ──────────
@@ -4553,7 +4628,9 @@ module AgentsKanban
       ids = live(c[:project_slug]).where(column: column).exclude(id: c[:id]).order(:position, :id).select_map(:id)
       ids.insert([pos || ids.size, ids.size].min, c[:id])
       renumber(ids)
-      cards.where(id: c[:id]).update(column: column, updated_at: @clock.call)
+      # a move to another column (any actor) ends the acknowledged wait (card 907); a reorder inside the column keeps it
+      ended = c[:column] == column ? {} : { ack_at: nil, ack_by: nil }
+      cards.where(id: c[:id]).update(column: column, updated_at: @clock.call, **ended)
       renumber_column(c[:project_slug], c[:column]) if c[:column] != column
     end
 

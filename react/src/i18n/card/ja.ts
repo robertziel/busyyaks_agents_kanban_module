@@ -170,6 +170,11 @@ export const ja: Translation<typeof en, "ja"> = {
   "side.splitPlaceholder": "epic/my-feature",
   "side.splitGo": "分割",
   "side.splitRule": "Git ブランチ名: 英数字と . _ / -(英数字で始まる、最大 {max} 文字)",
+  "side.acknowledge": "確認済みにする",
+  "side.undoAcknowledge": "確認済みを取り消す",
+  "side.acknowledgeTitle":
+    "この待機を「対応待ち」に数えなくします。カードは列に残り、エージェントは作業を続けます。新しい動き（移動・引き継ぎ・承認）があると再び数えられます。",
+  "side.undoAcknowledgeTitle": "この待機を再び「対応待ち」に数えます。",
   "side.waitsFor": "{card} を待機中",
   "side.parentCard": "カード #{id}",
   "side.parentNotDone": " · 未完了",

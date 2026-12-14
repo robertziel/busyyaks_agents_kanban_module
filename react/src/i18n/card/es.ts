@@ -180,6 +180,11 @@ export const es: Translation<typeof en, "es"> = {
   "side.splitGo": "Dividir",
   "side.splitRule":
     "Un nombre de rama git: letras, dígitos, . _ / - (empieza con letra o dígito, como máximo {max} caracteres)",
+  "side.acknowledge": "Dar por enterado",
+  "side.undoAcknowledge": "Deshacer enterado",
+  "side.acknowledgeTitle":
+    "Deja de contar esta espera como pendiente de usted. La tarjeta sigue en su columna y su agente sigue trabajando; vuelve a contar cuando ocurra algo nuevo (un movimiento, una entrega, una aprobación).",
+  "side.undoAcknowledgeTitle": "Vuelve a contar esta espera como pendiente de usted.",
   "side.waitsFor": "espera a {card}",
   "side.parentCard": "la tarjeta #{id}",
   "side.parentNotDone": " · sin terminar",

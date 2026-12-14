@@ -66,9 +66,10 @@ class SchemaTest < Minitest::Test
     S.migrate!(db, prefix: p, to: 21)
     assert db.schema(t[:cards]).map(&:first).include?(:split_from), "v21 = + cards.split_from"
     assert db.schema(t[:boards]).map(&:first).include?(:branch), "v21 = + boards.branch"
-    v21 = t.values.to_h { |name| [name, db.schema(name)] }
+    assert_empty db.schema(t[:cards]).map(&:first) & %i[ack_at ack_by], "v21 has no acknowledged wait"
     S.migrate!(db, prefix: p, to: 22)
-    assert_equal v21, t.values.to_h { |name| [name, db.schema(name)] }, "v22 is reserved: it changes nothing"
+    assert_equal %i[ack_at ack_by], db.schema(t[:cards]).map(&:first) & %i[ack_at ack_by],
+                 "v22 = + cards.ack_at / ack_by"
     refute db.schema(t[:boards]).map(&:first).include?(:ci_required), "v22 has no boards.ci_required"
     S.migrate!(db, prefix: p) # = to: VERSION
     assert_equal 23, S::VERSION

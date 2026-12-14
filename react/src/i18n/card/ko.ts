@@ -169,6 +169,11 @@ export const ko: Translation<typeof en, "ko"> = {
   "side.splitPlaceholder": "epic/my-feature",
   "side.splitGo": "분할",
   "side.splitRule": "Git 브랜치 이름: 문자, 숫자, . _ / - (문자나 숫자로 시작, 최대 {max}자)",
+  "side.acknowledge": "확인 처리",
+  "side.undoAcknowledge": "확인 처리 취소",
+  "side.acknowledgeTitle":
+    "이 대기를 더 이상 “응답 대기”로 세지 않습니다. 카드는 열에 남고 에이전트는 계속 작업하며, 새로운 일(이동, 인계, 승인)이 생기면 다시 집계됩니다.",
+  "side.undoAcknowledgeTitle": "이 대기를 다시 “응답 대기”로 셉니다.",
   "side.waitsFor": "{card} 대기 중",
   "side.parentCard": "카드 #{id}",
   "side.parentNotDone": " · 미완료",

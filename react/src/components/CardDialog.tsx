@@ -21,6 +21,7 @@ import { t, tx } from "../i18n/card";
 import { commentOf, dragHasFiles, eventFiles, filesOf, formatBytes, newestFirst } from "../lib/attachments";
 import { dueLabel, dueState, fromLocalInput, ownerSessionAllowed, toLocalInput } from "../lib/board";
 import {
+  acknowledgeOffer,
   activityAnchor,
   activityAnchorId,
   BRANCH_MAX,
@@ -1392,6 +1393,20 @@ function CardDetail({
                 }}
               />
             )}
+            {(() => {
+              const offer = acknowledgeOffer(c, shape.rules.waiting, !!api.acknowledge);
+              const ack = api.acknowledge;
+              if (!offer || !ack) return null;
+              return (
+                <SideBtn
+                  icon="check"
+                  label={offer === "undo" ? t("side.undoAcknowledge") : t("side.acknowledge")}
+                  title={offer === "undo" ? t("side.undoAcknowledgeTitle") : t("side.acknowledgeTitle")}
+                  on={offer === "undo"}
+                  onClick={() => void run(() => ack(id, offer === "acknowledge"))}
+                />
+              );
+            })()}
             {api.split && shape.rules.split_column && canSplit(c, shape.rules) && (
               <>
                 <SideBtn
@@ -1843,9 +1858,21 @@ function canSplit(c: Pick<Card, "archived" | "on_hold" | "column">, rules: Board
   return !c.archived && !c.on_hold && !rules.terminal.includes(c.column) && c.column !== rules.split_column;
 }
 
-function SideBtn({ icon, label, on, onClick }: { icon: IconName; label: string; on?: boolean; onClick: () => void }) {
+function SideBtn({
+  icon,
+  label,
+  title,
+  on,
+  onClick,
+}: {
+  icon: IconName;
+  label: string;
+  title?: string;
+  on?: boolean;
+  onClick: () => void;
+}) {
   return (
-    <button type="button" className="kb-sbtn" aria-expanded={on} onClick={onClick}>
+    <button type="button" className="kb-sbtn" title={title} aria-expanded={on} onClick={onClick}>
       <KbIcon name={icon} />
       {label}
     </button>

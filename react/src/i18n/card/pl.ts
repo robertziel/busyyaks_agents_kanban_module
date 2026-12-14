@@ -180,6 +180,11 @@ export const pl: Translation<typeof en, "pl"> = {
   "side.splitPlaceholder": "epic/moja-funkcja",
   "side.splitGo": "Podziel",
   "side.splitRule": "Nazwa gałęzi git: litery, cyfry, . _ / - (zaczyna się literą lub cyfrą, najwyżej {max} znaków)",
+  "side.acknowledge": "Przyjmij do wiadomości",
+  "side.undoAcknowledge": "Cofnij przyjęcie do wiadomości",
+  "side.acknowledgeTitle":
+    "Przestaje liczyć to oczekiwanie jako czekające na Państwa. Karta zostaje w kolumnie, a jej agent pracuje dalej; liczy się znowu, gdy wydarzy się coś nowego (przeniesienie, przekazanie, zatwierdzenie).",
+  "side.undoAcknowledgeTitle": "Znowu liczy to oczekiwanie jako czekające na Państwa.",
   "side.waitsFor": "czeka na {card}",
   "side.parentCard": "kartę #{id}",
   "side.parentNotDone": " · niegotowa",

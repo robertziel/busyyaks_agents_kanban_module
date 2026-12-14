@@ -305,6 +305,8 @@ export const ko: Translation<typeof en, "ko"> = {
   "card.waitsFor": "⧗ #{cards} 대기",
   "card.approvedTitle": "{by}이(가) 승인 — 에이전트가 진행합니다",
   "card.approvedCarriedTitle": "{by}이(가) 승인 — 에이전트가 진행합니다: 사용자를 기다리지 않음",
+  "card.acknowledged": "확인됨",
+  "card.acknowledgedTitle": "{by}이(가) {at}에 확인 처리",
   "card.approved": "승인됨",
   "card.ownerGoneTitle": "소유 세션 {session}이(가) 사라졌습니다 — 워치독이 카드를 해제합니다",
   "card.ownerTitle": "소유 세션 {session}: 댓글이 이 세션에 입력됩니다",
