@@ -262,15 +262,27 @@ host's own ledger records each run. Prefix `""` = the unprefixed table names (a 
   listening on the document) opens a panel with that card's title, column, flags, labels, who, the start of its
   description for anything carrying `data-card-id` — the chips, the option buttons, the dialog's dependency line, and
   whatever the host marks; one read per card per ttl, a failed read shown as its reason.
-- A card face (`decorate`d card JSON) carries `media` = its newest live picture attachment `{id, filename, url}` (an
-  inline image type; newest by created, then id; none → null); the React face shows it under the cover so a card is
+- A card face (`decorate`d card JSON) carries `media` = its newest live picture attachment `{id, filename, content_type, url}` (an
+  inline image type, an SVG included; newest by created, then id; none → null); the React face shows it under the cover so a card is
   found by its picture.
-- Attachment JSON carries `image` (png / jpeg / gif / webp: an `<img>`) and `video` (`AttachmentPolicy::INLINE_VIDEOS`:
+- Attachment JSON carries `image` (png / jpeg / gif / webp / svg: an `<img>`) and `video` (`AttachmentPolicy::INLINE_VIDEOS`:
   mp4 / webm, recognised by their bytes — WebM = an EBML header with DocType `webm`, Matroska is refused): both are
   served inline (`Api#attachment_file` `inline`, `AttachmentPolicy::INLINE`); every other type only downloads. The
   React dialog shows a video as a thumbnail (its first frame, `preload="metadata"`) with a play button; a click — or a
   click on its file chip in rendered markdown — plays it in the lightbox with the browser's controls. The host's page
   CSP must allow `media-src` its own origin, and the host should answer `Range` requests so the player can seek.
+- An SVG is a picture only as an `<img>` (a browser runs no script and loads no external resource in an SVG used as an
+  image); the React dialog never inlines one in the DOM. Opened on its own URL it is a document, so the rule is the
+  engine's, not the host's: `Api#attachment_file`'s 200 answer carries `headers:` (`AttachmentPolicy.headers`:
+  `Content-Type` (`image/svg+xml` for an inline SVG, `application/octet-stream` for an SVG or HTML file that is not inline, else the stored type), `X-Content-Type-Options: nosniff` and a Content-Security-Policy — `SVG_CSP` for an inline SVG, which allows inline
+  styles and `data:` images / fonts but no script and no fetch; `CSP` = `default-src 'none'; sandbox` for every other
+  file and for any download), and the host MUST send exactly those with the bytes, inline and download. An inline SVG
+  is `image/svg+xml`; its `/download` stays an attachment. An SVG's `<img>` (tile, lightbox, card face — told by `media.content_type` —, and a picture in a description / comment / question, marked by the dialog from the card's attachments) carries `.kb-svg`: contained whole in its box on a white plate
+  (a transparent drawing with dark text stays readable in the dark skin), and in the lightbox sized to the available
+  box, so a viewBox-only SVG or one with no size is not 300x150 or 0 px. A file chip of any picture or video in a
+  rendered comment (a link to the download) opens the lightbox like a video's does; a modifier click keeps the link.
+  An SVG is not a handoff screenshot: `Store::SCREENSHOT_TYPES` stays png / jpeg / webp / gif, and the dialog's
+  screenshot count leaves SVGs out.
 - The lightbox steps through the card's pictures and videos in the attachments row's order (newest first): ‹ / › buttons
   beside it (dimmed at the first / last), ← / → anywhere in it except inside the video player (they seek there) or a
   field, and a swipe across it; the caption counts `n / total`. A card with one picture or video, and a picture that is

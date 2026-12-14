@@ -698,7 +698,7 @@ module AgentsKanban
             labels: c[:labels], assignee: c[:assignee], priority: c[:priority], comments: c[:comments],
             due: iso(c[:due_at]), due_done: c[:due_done], cover: c[:cover], has_description: !c[:notes].to_s.strip.empty?,
             checklist_done: c[:checklist_done], checklist_total: c[:checklist_total], attachments: c[:attachments],
-            media: c[:media], # the newest picture attachment {id, filename, url} for the face (decorated cards only)
+            media: c[:media], # the newest picture {id, filename, content_type, url} for the face (decorated cards only)
             owner_session: c[:owner_session], owner_socket: c[:owner_socket],
             approved: iso(c[:approved_at]), approved_by: c[:approved_by],
             pr_url: c[:pr_url], ci_url: c[:ci_url], ui_change: c[:ui_change],
@@ -4645,13 +4645,14 @@ module AgentsKanban
       end
     end
 
-    # card id → its newest live picture attachment {id, filename, url} (newest = created_at, then id; an inline image type
-    # only: AttachmentPolicy::INLINE_IMAGES), shown on the card face so a card is found by its picture. No picture → absent.
+    # card id → its newest live picture attachment {id, filename, content_type, url} (content_type: the face draws an SVG
+    # on a plate; newest = created_at, then id; an inline image type only: AttachmentPolicy::INLINE_IMAGES), shown on the
+    # card face so a card is found by its picture. No picture → absent.
     # One row per card: row_number over the card's pictures, newest first (SQLite ≥ 3.25 and PostgreSQL alike).
     def newest_pictures(ids)
       rank = Sequel.function(:row_number).over(partition: :card_id, order: [Sequel.desc(:created_at), Sequel.desc(:id)])
       attachments_t.where(card_id: ids, deleted_at: nil, content_type: AttachmentPolicy::INLINE_IMAGES)
-                   .select(:id, :card_id, :filename, rank.as(:newest))
+                   .select(:id, :card_id, :filename, :content_type, rank.as(:newest))
                    .from_self
                    .where(newest: 1)
                    .all
@@ -4666,7 +4667,9 @@ module AgentsKanban
       attachments_t.where(id: ids, card_id: card_id, deleted_at: nil).order(:id).select(:id, :filename).all
     end
 
-    def picture_json(a) = { id: a[:id], filename: a[:filename], url: "#{config.attachment_url_prefix}/#{a[:id]}" }
+    def picture_json(a)
+      { id: a[:id], filename: a[:filename], content_type: a[:content_type], url: "#{config.attachment_url_prefix}/#{a[:id]}" }
+    end
 
     # The open session dialog on a card face / JSON: what the operator may press (SessionDialog.keys) and what is shown only.
     def dialog_json(row)

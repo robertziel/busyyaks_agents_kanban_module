@@ -37,6 +37,8 @@ class AttachmentPolicyTest < Minitest::Test
     assert_match "not a recognised file type", refused("x.webm", MKV, p)
     assert_equal %w[video/mp4 video/webm], P::INLINE_VIDEOS
     assert_equal P::INLINE_IMAGES + P::INLINE_VIDEOS, P::INLINE
+    assert_includes P::INLINE_IMAGES, "image/svg+xml"
+    refute_includes P::INLINE, "text/html"
   end
 
   def test_a_name_that_lies_about_the_bytes_is_refused
@@ -98,7 +100,8 @@ class AttachmentsTest < Minitest::Test
                  j.values_at(:markdown, :image, :download_url)
     t = @att.add(@card, filename: "a [b].txt", bytes: "x", by: "op")
     assert_equal "[a \\[b\\].txt](/api/attachments/#{t[:id]}/download)", @att.json(t)[:markdown]
-    refute @att.json(@att.add(@card, filename: "i.svg", bytes: "<svg></svg>", by: "op"))[:image]
+    svg = @att.json(@att.add(@card, filename: "i.svg", bytes: "<svg></svg>", by: "op"))
+    assert_equal [true, false, "![i.svg](#{svg[:url]})"], svg.values_at(:image, :video, :markdown)
     assert_equal 3, kb.card(@card)[:attachments]
     assert_equal 3, kb.card_json(kb.board("g/r")["backlog"].first)[:attachments]
     refute j[:video]
@@ -118,12 +121,15 @@ class AttachmentsTest < Minitest::Test
     face = -> { kb.card_json(kb.board("g/r")["backlog"].first)[:media] }
     assert_nil face.call
     @att.add(@card, filename: "notes.txt", bytes: "x", by: "op")
-    @att.add(@card, filename: "i.svg", bytes: "<svg></svg>", by: "op")
-    assert_nil face.call, "a file or an svg is no picture on the face"
+    assert_nil face.call, "a file is no picture on the face"
+    svg = @att.add(@card, filename: "i.svg", bytes: "<svg></svg>", by: "op")
+    assert_equal [svg[:id], "image/svg+xml"], face.call.values_at(:id, :content_type), "an svg is a picture on the face"
+    @att.delete(svg[:id], by: "op")
     old = @att.add(@card, filename: "old.png", bytes: PNG, by: "op")
     @now += 10
     new = @att.add(@card, filename: "new.png", bytes: PNG, by: "op")
-    assert_equal({ id: new[:id], filename: "new.png", url: "/api/attachments/#{new[:id]}" }, face.call)
+    assert_equal({ id: new[:id], filename: "new.png", content_type: "image/png", url: "/api/attachments/#{new[:id]}" },
+                 face.call)
     assert_equal new[:id], kb.card(@card)[:media][:id]
     @att.delete(new[:id], by: "op")
     assert_equal old[:id], face.call[:id], "a deleted picture leaves the face; the one before it shows"

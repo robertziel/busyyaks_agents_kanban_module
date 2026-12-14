@@ -494,10 +494,14 @@ function CardDetail({
     );
   };
   const files = c.attachments;
-  const pictures = files.filter((a) => a.image);
+  // the handoff's screenshot proof: what the engine counts (Store SCREENSHOT_TYPES) — a picture, but an SVG is none
+  const screenshots = files.filter((a) => a.image && !isSvg(a));
   // one row of miniatures, the latest first; each file shown in the timeline where it was added: in its comment, or
   // (in no comment) on its "attached" event, which is then always shown. Declared before `comments`, which reads them.
   const strip = newestFirst(files);
+  // the server renders a picture in a description / comment as a bare <img>: the card's SVGs get their class here
+  const svgIds = new Set(files.filter(isSvg).map((a) => a.id));
+  const marked = (html: string) => markSvgImages(html, svgIds);
   // the lightbox steps through the card's pictures and videos in the strip's order (newest first): ← newer, → older
   const media = strip.filter((a) => a.image || a.video);
   const mediaAt = lightbox?.a ? media.findIndex((x) => x.id === lightbox.a?.id) : -1;
@@ -568,12 +572,12 @@ function CardDetail({
       onClickCapture={(e) => {
         // an attachment picture inside a description / comment opens the lightbox instead of navigating
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-        // a video's file chip plays it in the lightbox instead of downloading it
+        // the file chip of a video or a picture (an SVG linked as a download) opens it in the lightbox
         const chip = (e.target as HTMLElement).closest<HTMLAnchorElement>("a.kb-file-chip");
-        const vid = chip && files.find((x) => x.video && String(x.id) === chip.dataset.attachment);
-        if (vid) {
+        const chipFile = chip && files.find((x) => (x.video || x.image) && String(x.id) === chip.dataset.attachment);
+        if (chipFile) {
           e.preventDefault();
-          setLightbox({ url: vid.url, name: vid.filename, a: vid, video: true });
+          setLightbox({ url: chipFile.url, name: chipFile.filename, a: chipFile, video: chipFile.video });
           return;
         }
         const a = (e.target as HTMLElement).closest<HTMLAnchorElement>("a.kb-att-img");
@@ -769,14 +773,14 @@ function CardDetail({
                         {t("handoff.ci")}
                       </a>
                     )}
-                    {c.ui_change && pictures.length > 0 ? (
+                    {c.ui_change && screenshots.length > 0 ? (
                       // the screenshots are the card's attachments: shown once, in Attachments — this jumps there
                       <button
                         type="button"
                         className="kb-ui-flag"
                         onClick={() => attachmentsRef.current?.scrollIntoView({ block: "center", behavior: "smooth" })}
                       >
-                        {t("handoff.uiShots", { n: pictures.length })}
+                        {t("handoff.uiShots", { n: screenshots.length })}
                       </button>
                     ) : c.ui_change ? (
                       <span className="kb-ui-flag">{t("handoff.uiNoShots")}</span>
@@ -788,7 +792,7 @@ function CardDetail({
                     <span className="kb-fact-h">{t("handoff.howToQa")}</span>
                     <Html className="md" html={c.qa_html ?? ""} />
                   </div>
-                  {c.ui_change && pictures.length === 0 && (
+                  {c.ui_change && screenshots.length === 0 && (
                     <p className="kb-handoff-warn">{t("handoff.uiWithoutShots")}</p>
                   )}
                 </>
@@ -808,7 +812,7 @@ function CardDetail({
                   <span className="kb-handoff-warn">{t("question.none")}</span>
                 )}
               </header>
-              {c.question && <Html className="md" html={c.question_html ?? ""} />}
+              {c.question && <Html className="md" html={marked(c.question_html ?? "")} />}
               {c.dialog && (
                 <div className="kb-q-opts" role="group" aria-label={t("question.dialogOptions")}>
                   {c.dialog.options.map((o) => (
@@ -952,7 +956,7 @@ function CardDetail({
               </form>
             ) : c.description?.trim() ? (
               <div className="kb-md" onDoubleClick={() => setDesc(c.description ?? "")}>
-                <Html html={c.description_html ?? ""} className="md kb-md-body" />
+                <Html html={marked(c.description_html ?? "")} className="md kb-md-body" />
               </div>
             ) : (
               <button type="button" className="kb-placeholder" onClick={() => setDesc("")}>
@@ -1040,7 +1044,11 @@ function CardDetail({
                         </span>
                       </div>
                       <div className="kb-cbubble kb-qbubble">
-                        {e.body_html ? <Html html={e.body_html} className="md kb-md-body" /> : <span>{e.body}</span>}
+                        {e.body_html ? (
+                          <Html html={marked(e.body_html)} className="md kb-md-body" />
+                        ) : (
+                          <span>{e.body}</span>
+                        )}
                       </div>
                     </div>
                   </li>
@@ -1107,7 +1115,7 @@ function CardDetail({
                         </form>
                       ) : (
                         <div className="kb-cbubble">
-                          <Html html={e.body_html ?? ""} className="md kb-md-body" />
+                          <Html html={marked(e.body_html ?? "")} className="md kb-md-body" />
                         </div>
                       )}
                       {e.author === me && editing?.id !== e.id && (
@@ -1573,7 +1581,7 @@ function AttachmentTile({
     <li className={`kb-tile${latest ? " latest" : ""}`} data-attachment={a.id} title={meta}>
       {a.image ? (
         <button type="button" className="kb-tile-img" onClick={open} aria-label={t("att.open", { name: a.filename })}>
-          <img src={a.url} alt={a.filename} loading="lazy" />
+          <img src={a.url} alt={a.filename} loading="lazy" className={isSvg(a) ? SVG_CLASS : undefined} />
         </button>
       ) : a.video ? (
         <button
@@ -1760,7 +1768,7 @@ function Lightbox({
           // the browser's own player; Esc still closes the lightbox (the figure's key handler)
           <video key={url} src={url} controls autoPlay playsInline aria-label={name} />
         ) : (
-          <img key={url} src={url} alt={name} />
+          <img key={url} src={url} alt={name} className={a && isSvg(a) ? SVG_CLASS : undefined} />
         )}
         <figcaption>
           {step && (
@@ -1811,6 +1819,20 @@ function Lightbox({
     </div>
   );
 }
+
+/** an SVG may have a viewBox only, or no size at all, and a transparent one is drawn for a light page: CSS sizes it
+ * to its box and puts a plate behind it (`.kb-svg`) */
+const SVG_TYPE = "image/svg+xml";
+const SVG_CLASS = "kb-svg";
+const isSvg = (a: Attachment) => a.content_type === SVG_TYPE;
+/** the server's `<a class="kb-att-img" … data-attachment="ID"><img …>` of an SVG attachment, its <img> given the class */
+const markSvgImages = (html: string, ids: Set<number>) =>
+  ids.size === 0
+    ? html
+    : html.replace(
+        /(<a class="kb-att-img"[^>]*? data-attachment="(\d+)"[^>]*><img )/g,
+        (m, head: string, id: string) => (ids.has(Number(id)) ? `${head}class="${SVG_CLASS}" ` : m),
+      );
 
 /** how far a finger travels across the lightbox before it counts as a swipe to the next / previous one */
 const SWIPE_PX = 48;

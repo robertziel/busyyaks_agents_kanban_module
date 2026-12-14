@@ -37,9 +37,17 @@ module AgentsKanban
       "text/yaml" => [%w[yml yaml], TEXT],
       "text/x-diff" => [%w[diff patch], TEXT],
     }.freeze
-    # Served inline: pictures (shown as an <img>) and videos (played in a <video>) — everything else, SVG included, is a
-    # download.
-    INLINE_IMAGES = %w[image/png image/jpeg image/gif image/webp].freeze
+    # The Content-Security-Policy every served file carries (Api#attachment_file `headers`): nothing may load or run, and
+    # the document is sandboxed. An SVG shown inline gets SVG_CSP: inline styles and data: images / fonts are normal in
+    # an SVG; still no script and no fetch. Opened on its own URL an agent-uploaded SVG is a document, so a host that
+    # sends the bytes without these serves stored XSS: they come from here, never from the host's own list.
+    CSP = "default-src 'none'; sandbox"
+    SVG_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; sandbox"
+    # Served inline: pictures (shown as an <img>) and videos (played in a <video>) — everything else (HTML included) is
+    # a download. An SVG is a picture ONLY as an <img>: a browser runs no script and loads no external resource in an
+    # SVG used as an image, and the engine never inlines one in the DOM. Opened on its own URL it is a document, so the
+    # host must serve it with a sandboxing Content-Security-Policy (no script) and `X-Content-Type-Options: nosniff`.
+    INLINE_IMAGES = %w[image/png image/jpeg image/gif image/webp image/svg+xml].freeze
     INLINE_VIDEOS = %w[video/mp4 video/webm].freeze
     INLINE = (INLINE_IMAGES + INLINE_VIDEOS).freeze
     TEXT_TYPES = KINDS.select { |_, (_, f)| f == TEXT }.keys.freeze
@@ -83,6 +91,16 @@ module AgentsKanban
     end
 
     def allowed = @extensions.keys.sort
+
+    # The headers to send with a file's bytes: Content-Type (image/svg+xml for an inline SVG, application/octet-stream
+    # for an SVG or an HTML file that is not inline — a download, never a document — else the stored type), the
+    # Content-Security-Policy (SVG_CSP for an inline SVG, CSP for everything else) and nosniff.
+    def self.headers(content_type, inline:)
+      svg = content_type == "image/svg+xml"
+      type = (svg || content_type == "text/html") && !(svg && inline) ? "application/octet-stream" : content_type
+      { "Content-Type" => type, "Content-Security-Policy" => svg && inline ? SVG_CSP : CSP,
+        "X-Content-Type-Options" => "nosniff", }
+    end
 
     # The display name: the last path segment, control characters and slashes gone, at most MAX_NAME characters.
     def self.sanitize(name)

@@ -19,6 +19,10 @@ All notable changes to busyyaks_agents_kanban_module are recorded here. The form
 
 ### Changed
 
+- An SVG attachment previews like a picture: a tile, the lightbox and the card face show it whole on a white plate (the card face JSON `media` gains `content_type`) as an `<img>`, and a file chip linking a picture opens the lightbox. `Api#attachment_file` answers the content type, CSP and nosniff headers every served file must carry (an inline SVG: no script); a host must send them with the bytes. An SVG is still no screenshot for a UI-change handoff.
+  **Upgrade (security):** `attachment_file` now answers `inline: true` for an SVG. A host must send
+  the answer's `headers:` before it takes this version, on the view and the download URL: without that CSP, an
+  uploaded SVG opened on its own URL runs its scripts on the host's origin.
 - A host may send `null` for a session's `ssh_attach` or `terminal_url` (it has none set): the card leaves that
   button out instead of rendering one with an empty target.
 - The card dialog's lightbox steps to the card's next or previous picture or video: ‹ / › beside it, ← / →, or a

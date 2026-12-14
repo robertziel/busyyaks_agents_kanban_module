@@ -278,6 +278,42 @@ class ApiTest < Minitest::Test
     assert_match(/was deleted/, @api.attachment_file(aid)[1][:error])
   end
 
+  def test_an_svg_is_served_inline_and_downloads_as_a_file
+    policy = AgentsKanban::AttachmentPolicy.new(max_bytes: 200, types: "image/svg+xml")
+    att = AgentsKanban::Attachments.new(kb, root: @root, policy: policy, clock: -> { @now })
+    api = AgentsKanban::Api.new(store: kb, attachments: att, markdown: md, projects: ->(s) { @projects[s] })
+    id = kb.create(slug: "g/r", title: "T", by: "op")
+    s, j = api.attach(id, filename: "a.svg", io: StringIO.new("<svg viewBox='0 0 1 1'></svg>"), by: "op")
+    assert_equal [201, "image/svg+xml", true], [s, *j[:attachment].values_at(:content_type, :image)]
+    aid = j[:attachment][:id]
+    assert api.attachment_file(aid)[1][:inline]
+    refute api.attachment_file(aid, download: true)[1][:inline]
+  end
+
+  # The answer carries the headers (type, CSP, nosniff) the host must send with the bytes: one source for the rule.
+  # A host that sends them never serves an agent-uploaded SVG (script inside) as a same-origin document that runs.
+  def test_every_served_file_carries_its_security_headers
+    policy = AgentsKanban::AttachmentPolicy.new(max_bytes: 200, types: "image/png,image/svg+xml,text/plain,text/html")
+    att = AgentsKanban::Attachments.new(kb, root: @root, policy: policy, clock: -> { @now })
+    api = AgentsKanban::Api.new(store: kb, attachments: att, markdown: md, projects: ->(s) { @projects[s] })
+    id = kb.create(slug: "g/r", title: "T", by: "op")
+    csp = "default-src 'none'; sandbox"
+    svg_csp = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; sandbox"
+    h = lambda do |type, policy = csp|
+      { "Content-Type" => type, "Content-Security-Policy" => policy, "X-Content-Type-Options" => "nosniff" }
+    end
+    octet = h.("application/octet-stream")
+    { "a.svg" => ["<svg onload='x()' viewBox='0 0 1 1'></svg>", h.("image/svg+xml", svg_csp), octet],
+      "a.png" => [PNG, h.("image/png"), h.("image/png")], "a.txt" => ["hi", h.("text/plain"), h.("text/plain")],
+      "a.html" => ["<!doctype html><script>x()</script>", octet, octet], }
+      .each do |name, (bytes, inline, download)|
+      aid = api.attach(id, filename: name, io: StringIO.new(bytes), by: "op")[1][:attachment][:id]
+      assert_equal inline, api.attachment_file(aid)[1][:headers], "#{name} opened"
+      assert_equal download, api.attachment_file(aid, download: true)[1][:headers], "#{name} downloaded"
+    end
+    assert_equal "default-src 'none'; sandbox", AgentsKanban::AttachmentPolicy::CSP
+  end
+
   def test_a_video_is_served_inline
     policy = AgentsKanban::AttachmentPolicy.new(max_bytes: 200, types: "video/mp4")
     att = AgentsKanban::Attachments.new(kb, root: @root, policy: policy, clock: -> { @now })
