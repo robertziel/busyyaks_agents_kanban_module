@@ -235,12 +235,21 @@ function PeekBody({ id, read }: { id: number; read: Read }) {
           ) : (
             <span className="kb-held kb-workerless">{t("peek.waitingForWorker")}</span>
           ))}
-        {c.blocked_by.length > 0 && (
-          <span className="kb-blocked">{t("peek.waitsFor", { ids: `#${c.blocked_by.join(", #")}` })}</span>
-        )}
         {c.approved && <span className="kb-approved">{t("peek.approved")}</span>}
         {c.review_round != null && <span className="kb-round">{t("peek.round", { round: c.review_round })}</span>}
       </p>
+      {(c.waits_for?.length ?? 0) > 0 && (
+        // card 928: the cards it waits for, by id and title (not only the ids the enforced dependency names)
+        <p className="kb-peek-waits">
+          <span className="kb-peek-waits-label">{t("peek.waitsFor")}</span>
+          {c.waits_for?.map((r) => (
+            <span key={r.id} className={`kb-peek-wait${r.done ? " done" : ""}`}>
+              <b className="mono">#{r.id}</b> {r.title}
+              {r.done ? " ✓" : ""}
+            </span>
+          ))}
+        </p>
+      )}
       {c.blocked?.reason && (
         // what it waits for outside the board, as a box (a long reason reads as text, not as a wrapped pill)
         <p className="kb-peek-ask kb-peek-ext">{c.blocked.reason}</p>

@@ -51,7 +51,8 @@ export interface KanbanApi {
   archive(id: number, archived: boolean): Promise<CardData>;
   // optional: the operator puts a card ON HOLD / releases it (absent = the host offers no hold: no toggle,
   // no button)
-  hold?: (id: number, onHold: boolean) => Promise<CardData>;
+  // also: the cards of its chain the operator confirmed, held / released with it in one request (card 928)
+  hold?: (id: number, onHold: boolean, also?: number[]) => Promise<CardData>;
   // optional: the operator splits a card into a sub-board of its own (branch = what its sub-PRs target); absent =
   // the host offers no sub-boards: no button
   split?: (id: number, branch: string) => Promise<SplitResult>;

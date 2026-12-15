@@ -798,7 +798,8 @@ module AgentsKanban
     # {card (+ the attachment list), activity} for an agent (markdown only: see markdown_only).
     def card_body(c)
       body = @store.card_body(c)
-      body[:card] = body[:card].merge(url: url(c), attachments: @attachments.list_json(c[:id]))
+      body[:card] = unheld(body[:card]).merge(url: url(c), attachments: @attachments.list_json(c[:id]))
+      body[:activity] = unheld_activity(body[:activity])
       body
     end
 
@@ -1065,7 +1066,31 @@ module AgentsKanban
       end
     end
 
-    def row(c) = @store.card_json(c).merge(url: url(c))
+    # The lines that recorded a parent ("waits for card #N", "parent: #N") name a held card by id: replaced by words.
+    def unheld_activity(entries)
+      lines = entries.select { |e| %w[parent update].include?(e[:kind]) }
+      held = @store.on_hold_ids(lines.flat_map { |e| e[:body].scan(/#(\d+)/).flatten.map(&:to_i) }.uniq)
+      return entries if held.empty?
+
+      entries.map do |e|
+        next e unless lines.include?(e)
+
+        body = e[:body].gsub(/(?:card )?#(\d+)/) { |m| held.include?(Regexp.last_match(1).to_i) ? "a card on hold" : m }
+        e.merge(body: body)
+      end
+    end
+
+    def row(c) = unheld(@store.card_json(c)).merge(url: url(c))
+
+    # A card on hold is out of every agent's sight (SPEC § 4): the card JSON an agent reads names none — not as a link
+    # (waits_for / blocks), not as its parent, not among blocked_by.
+    def unheld(j)
+      held = (j[:waits_for] || []).select { |e| e[:on_hold] }.map { |e| e[:id] }
+      j = j.merge(waits_for: j[:waits_for]&.reject { |e| e[:on_hold] }, blocks: j[:blocks]&.reject { |e| e[:on_hold] })
+      return j unless held.include?(j[:parent])
+
+      j.merge(parent: nil, blocked_by: j[:blocked_by] - held)
+    end
     def url(c) = @card_url.call(c[:project_slug], c[:id])
     def dump(obj) = JSON.pretty_generate(obj)
 

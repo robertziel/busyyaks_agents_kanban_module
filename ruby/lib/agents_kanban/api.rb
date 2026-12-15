@@ -220,6 +220,7 @@ module AgentsKanban
     def card_body(c)
       body = @store.card_body(c)
       body[:card] = body[:card].merge(attachments: @attachments.list_json(c[:id]))
+      body[:chain] = @store.chain(c)
       body[:pings] = @store.pings(c[:id], 5).map { |p| @store.ping_json(p) }
       body.merge(@card_extras.call(c, body))
     end
@@ -287,12 +288,17 @@ module AgentsKanban
       end
     end
 
-    # {on_hold: true|false} → the card put on hold / released (Store#hold) → the card body
+    # {on_hold: true|false, also?: [card ids]} → the card put on hold / released, with the cards of its chain the operator
+    # confirmed (Store#hold, one transaction) → the card body. Strict: an unknown field, a non-boolean, an `also` that is
+    # not a list of integers is 422.
     def hold(id, b, by:)
       c = card!(id) or return not_found("no card #{id}")
       refusing do
-        only!(b, ["on_hold"])
-        [200, card_body(@store.hold(c[:id], on_hold: flag!(b, "on_hold"), by: by))]
+        only!(b, %w[on_hold also])
+        also = b.fetch("also", [])
+        raise Invalid, "also must be a list of card ids" unless also.is_a?(Array) && also.all?(Integer)
+
+        [200, card_body(@store.hold(c[:id], on_hold: flag!(b, "on_hold"), by: by, also: also))]
       end
     end
 

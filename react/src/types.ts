@@ -320,6 +320,10 @@ export type Card = {
   parent: number | null;
   children: number;
   blocked_by: number[];
+  // card 928: what it waits for (its parent, whatever the host's dependencies say, and the cards a blocked_external reason
+  // names) and what waits for it; absent = the engine did not send the links
+  waits_for?: CardRelation[];
+  blocks?: CardRelation[];
   // The board's transitions out of the card's column: named edges the actor may take ([] = nobody moves it from here).
   // comment: true = a comment action: the comment box posts and moves along it in one go
   transitions: { name: string; to: string; to_label: string; by: WorkflowActor; comment?: boolean }[];
@@ -354,6 +358,22 @@ export type Card = {
   description_html?: string;
   checklists?: Checklist[];
 };
+// One card a card waits for / that waits for it (Store#card_links): same board, `done` = in a done column, `via` = the
+// parent link or a blocked_external reason naming it; an archived parent stays, archived: true
+export type CardRelation = {
+  id: number;
+  title: string;
+  column: ColumnKey;
+  column_label: string;
+  done: boolean;
+  on_hold: boolean;
+  via: "parent" | "blocked";
+  archived?: boolean;
+};
+// The chain of a card (Store#chain, the operator's card body only): everything that waits for it / it waits for,
+// directly or through others; holdable = it may be put on hold now
+export type ChainEntry = Omit<CardRelation, "via"> & { holdable: boolean };
+export type CardChain = { dependents: ChainEntry[]; blockers: ChainEntry[] };
 export type CardMedia = { id: number; filename: string; content_type: string; url: string };
 export type ChecklistItem = {
   id: number;
@@ -487,6 +507,7 @@ export type CardFull = Omit<Card, "attachments"> & { attachments: Attachment[] }
 // Api#card_body + whatever the host's card_extras add (links, live sessions, session links, sessions_error)
 export type CardData = {
   card: CardFull;
+  chain?: CardChain;
   activity: Activity[];
   agents?: Record<string, string>; // agent name → agent type key (the session registry; a name absent = type unknown)
   pings?: Ping[];

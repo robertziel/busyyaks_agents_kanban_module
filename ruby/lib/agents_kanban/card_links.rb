@@ -413,6 +413,14 @@ module AgentsKanban
       parts
     end
 
+    # The card ids a text names, by the same rule as the chips (ref_tokens): "card #N", or a bare #N — never "PR #N", a
+    # comment / event, nor the bare number of `pr_url`'s own PR. Whether an id is a card on the right board is the
+    # caller's check (it holds the cards). → [Integer], first-seen order, unique.
+    def card_ids_in(text, pr_url: nil)
+      own = Refs.new(pr_url: pr_url).pr_n
+      ref_tokens(text).filter_map { |kind, n, _, _| n if kind == "card" || (kind.nil? && n != own) }.uniq
+    end
+
     # "jenkins · job #123" from a Jenkins build URL (…/job/<name>/<n>/), else the host. A multibranch job name is the
     # branch with its "/" escaped by Jenkins (%2F) and that "%" escaped again in the URL (%252F): unescaped exactly
     # twice, so "card%252F166-x" reads "card/166-x".

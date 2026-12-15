@@ -151,10 +151,9 @@ class HoldTest < Minitest::Test
   def test_parents_and_children_never_reach_a_held_card
     parent = owned(title: "parent")
     child = kb.create(slug: "g/r", title: "child", by: "op", column: "todo", parent: parent)
-    e = assert_raises(AgentsKanban::Invalid) { kb.hold(parent, by: "op") }
-    assert_equal "card ##{parent} has cards waiting for it (##{child}): finish or detach them first", e.message
-    kb.update(child, { "parent" => nil }, by: "op")
-    kb.hold(parent, by: "op")
+    kb.hold(parent, by: "op") # card 928: a parent with children may be held; its child stays on the board
+    assert_nil kb.card(child)[:on_hold_at]
+    assert_equal [child], kb.board("g/r")["todo"].map { |c| c[:id] }
     e = assert_raises(AgentsKanban::Invalid) { kb.create(slug: "g/r", title: "c2", by: "op", parent: parent) }
     assert_equal "parent card ##{parent} is on hold: release it first", e.message
     assert_equal "no card #{parent}", refused("kanban_create", project: "g/r", title: "c3", parent: parent,
@@ -166,9 +165,46 @@ class HoldTest < Minitest::Test
     assert_empty kb.children(p2)
     assert_equal 0, kb.card(p2)[:children]
     assert_equal 0, JSON.parse(tool("kanban_card", id: p2))["card"]["children"]
-    e = assert_raises(AgentsKanban::Invalid) { kb.hold(p2, by: "op") }
-    assert_equal "card ##{p2} has cards waiting for it (##{kid}): finish or detach them first", e.message,
-                 "a held child counts: released, it would wait on a held parent"
+    kb.hold(p2, by: "op")
+    assert_equal [p2, kid], [p2, kid].select { |i| kb.card(i)[:on_hold_at] }
+  end
+
+  def test_an_agent_sees_nothing_of_a_held_parent_or_child
+    parent = owned(title: "secret parent")
+    child = kb.create(slug: "g/r", title: "child", by: "op", column: "doing", parent: parent)
+    sibling = kb.create(slug: "g/r", title: "sibling", by: "op", column: "doing", parent: parent)
+    kb.hold(parent, by: "op")
+    kb.hold(sibling, by: "op")
+    on_board = JSON.parse(tool("kanban_board", project: "g/r"))["columns"].flat_map { |c| c["cards"] }
+    [JSON.parse(tool("kanban_card", id: child))["card"], on_board.find { |c| c["id"] == child }].each do |j|
+      assert_nil j["parent"]
+      assert_empty j["waits_for"]
+      assert_empty j["blocks"]
+      assert_empty j["blocked_by"]
+    end
+    out = tool("kanban_card", id: child)
+    refute_match(/secret parent|##{parent}\b|"#{parent}"/, out)
+    assert_includes out, "waits for a card on hold"
+    refute_includes out, "card a card"
+    kid = kb.create(slug: "g/r", title: "kid", by: "op", column: "doing")
+    kb.update(kid, { "parent" => kb.create(slug: "g/r", title: "p3", by: "op", column: "doing") }, by: "op")
+    held3 = kb.card(kid)[:parent_id]
+    kb.hold(held3, by: "op")
+    assert_includes tool("kanban_card", id: kid), "parent: a card on hold", "a bare #N reads well too"
+    assert_equal [child], [child].select { |i| kb.card_json(kb.card(i))[:waits_for].map { |e| e[:id] } == [parent] },
+                 "the operator still sees it"
+  end
+
+  def test_a_refusal_because_of_a_held_parent_says_a_card_on_hold_and_no_id
+    s = store(KanbanTest.config("content"))
+    parent = s.create(slug: "p", title: "secret parent", by: "op", column: "queued")
+    other = s.create(slug: "p", title: "other", by: "op", column: "queued")
+    child = s.create(slug: "p", title: "child", by: "op", parent: parent)
+    s.hold(parent, by: "op")
+    e = assert_raises(AgentsKanban::Invalid) { s.claim(child, assignee: "w", session: "news-articles-1") }
+    assert_equal "card ##{child} cannot be claimed while it waits for a card on hold (not yet in Done)", e.message
+    s.update(child, { "parent" => other }, by: "op")
+    assert_match(/card ##{other}\b/, assert_raises(AgentsKanban::Invalid) { s.move(child, column: "queued", by: "op") }.message)
   end
 
   def test_a_held_card_adds_nobody_to_the_members

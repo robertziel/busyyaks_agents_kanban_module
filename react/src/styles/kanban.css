@@ -4331,19 +4331,299 @@
   background: rgba(var(--ak-ok-rgb), 0.08);
 }
 
-/* dependencies: a card waiting for its parent (board config `dependencies`), the parent / children note in the sidebar */
-.ak-root .kb-blocked {
+/* card 928: what a card waits for / blocks. Two rows under the tile's title, one chip per card on a line of its own
+   (the title stays readable), at most three, then "+N". The rows differ by their label and glyph, not by colour only. */
+.ak-root .kb-rel {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.ak-root .kb-rel-row {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.ak-root .kb-rel-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--ak-ink-dim);
+}
+.ak-root .kb-rel-row ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+.ak-root .kb-rel-row li {
+  min-width: 0;
+}
+.ak-root .kb-rel-chip {
+  display: grid;
+  gap: 0;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding: 3px 8px;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--ak-ink);
+  text-align: left;
+  cursor: pointer;
+  background: var(--ak-mat-fill);
+  border: 0;
+  border-radius: var(--ak-radius-ctl-sm);
+}
+.ak-root .kb-rel-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--ak-ink-dim);
+}
+.ak-root .kb-rel-waits .kb-rel-chip {
+  box-shadow: inset 2px 0 0 var(--kc, var(--ak-ink-faint));
+}
+.ak-root .kb-rel-blocks .kb-rel-chip {
+  box-shadow: inset 0 0 0 1px var(--ak-line-strong);
+}
+.ak-root .kb-rel-chip:hover {
+  background: var(--ak-mat-fill-2);
+}
+.ak-root .kb-rel-chip:focus-visible,
+.ak-root .kb-rel-more:focus-visible,
+.ak-root .kb-dep:focus-visible {
+  outline: 2px solid rgba(var(--ak-accent-rgb), 0.6);
+  outline-offset: 1px;
+}
+.ak-root .kb-rel-chip i {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--kc, var(--ak-ink-faint));
+}
+.ak-root .kb-rel-chip b {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--ak-ink);
+}
+.ak-root .kb-rel-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ak-root .kb-rel-chip em {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-style: normal;
+}
+.ak-root .kb-rel-held {
+  flex: none;
+  font-style: italic;
+}
+.ak-root .kb-rel-chip.done,
+.ak-root .kb-dep.done {
+  color: var(--ak-ink-faint);
+}
+.ak-root .kb-rel-chip.done .kb-rel-title {
+  text-decoration: line-through;
+}
+.ak-root .kb-rel-chip.held,
+.ak-root .kb-dep.held {
+  font-style: italic;
+}
+.ak-root .kb-rel-more {
+  justify-self: start;
+  padding: 0 6px;
+  font: inherit;
   font-size: 11px;
   font-weight: 600;
-  padding: 0 0.45rem;
+  color: var(--ak-ink-dim);
+  cursor: pointer;
+  background: none;
+  border: 0;
   border-radius: var(--ak-radius-pill);
+}
+.ak-root .kb-rel-more:hover {
+  color: var(--ak-ink);
+  background: var(--ak-mat-fill);
+}
+/* hovering / focusing a tile rings the cards it links to: a solid ring for what it waits for, a dashed one for what
+   waits for it */
+.ak-root .kb-card.kb-lit-waits {
+  outline: 2px solid var(--ak-accent);
+  outline-offset: -2px; /* inside the tile: the list clips what stands out at its sides */
+}
+.ak-root .kb-card.kb-lit-blocks {
+  outline: 2px dashed var(--ak-warn);
+  outline-offset: -2px;
+}
+/* the dialog's Dependencies section */
+.ak-root .kb-dep-group h4 {
+  margin: 6px 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ak-ink-dim);
+}
+.ak-root .kb-dep-group ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ak-root .kb-dep {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 3px 6px;
+  font: inherit;
+  color: var(--ak-ink);
+  text-align: left;
+  cursor: pointer;
+  background: var(--ak-mat-fill);
+  border: 0;
+  border-radius: var(--ak-radius-band);
+}
+.ak-root .kb-dep:hover {
+  background: var(--ak-mat-fill-2);
+}
+.ak-root .kb-dep-title {
+  flex: 1 1 12ch;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ak-root .kb-peek-waits {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  font-size: 12px;
+}
+.ak-root .kb-peek-waits-label {
+  font-weight: 600;
   color: var(--ak-warn);
-  background: rgba(var(--ak-warn-rgb), 0.14);
 }
-.ak-root .kb-deps .err {
+.ak-root .kb-peek-wait {
+  overflow-wrap: anywhere;
+}
+.ak-root .kb-peek-wait.done {
+  color: var(--ak-ink-faint);
+}
+/* the hold modal: the card and its chain, one checkbox row each */
+.ak-root .kb-hold-modal {
+  width: min(520px, calc(100vw - 16px));
+  padding: 0; /* only the backdrop is the dialog element itself: a click there closes, one in the box never does */
+  overflow: hidden;
+}
+.ak-root .kb-hold-box {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  max-height: min(calc(100vh - 32px), 640px);
+  padding: 14px 18px;
+  box-sizing: border-box;
+}
+/* the border at the list's foot is the cue that it scrolls */
+.ak-root .kb-hold-foot {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ak-line);
+}
+.ak-root .kb-hold-body {
+  display: grid;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+}
+.ak-root .kb-hold-body:focus-visible {
+  outline: 2px solid rgba(var(--ak-accent-rgb), 0.6);
+  outline-offset: -2px;
+}
+.ak-root .kb-hold-modal h3 {
+  margin: 0;
+}
+.ak-root .kb-hold-group {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.ak-root .kb-hold-group legend {
+  padding: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ak-ink-dim);
+}
+.ak-root .kb-hold-group ul {
+  display: grid;
+  gap: 2px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.ak-root .kb-hold-group label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px;
+  border-radius: var(--ak-radius-band);
+}
+.ak-root .kb-hold-all {
+  margin-left: 8px;
+  padding: 0 6px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--ak-ink-dim);
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-radius: var(--ak-radius-pill);
+}
+.ak-root .kb-hold-all:hover:not(:disabled) {
+  color: var(--ak-ink);
+  background: var(--ak-mat-fill);
+}
+.ak-root .kb-hold-all:focus-visible,
+.ak-root .kb-hold-group input:focus-visible {
+  outline: 2px solid rgba(var(--ak-accent-rgb), 0.6);
+  outline-offset: 1px;
+}
+.ak-root .kb-hold-title {
+  flex: 1 1 12ch;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ak-root .kb-hold-err {
+  margin: 0;
   color: var(--ak-bad);
+  overflow-wrap: anywhere;
 }
-
+.ak-root .kb-hold-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+@media (max-width: 520px) {
+  /* a phone: one button under another at full width, the primary action first */
+  .ak-root .kb-hold-actions {
+    flex-direction: column-reverse;
+  }
+  .ak-root .kb-hold-actions .btn {
+    width: 100%;
+  }
+}
 /* ── Launch bar: a split pill per agent type + the cap line ───────────────────────────────────────── */
 .ak-launchbar {
   display: inline-flex;

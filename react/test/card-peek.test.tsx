@@ -165,6 +165,26 @@ describe("CardPeek", () => {
           question_html: "<p>Ship <em>now</em>?</p>",
           blocked: { reason: "CI is down", url: "https://ci.example/1", by: "a", at: null },
           blocked_by: [7, 9],
+          waits_for: [
+            {
+              id: 7,
+              title: "Seven",
+              column: "doing",
+              column_label: "Doing",
+              done: false,
+              on_hold: false,
+              via: "parent",
+            },
+            {
+              id: 9,
+              title: "Nine",
+              column: "merged",
+              column_label: "Merged",
+              done: true,
+              on_hold: false,
+              via: "blocked",
+            },
+          ],
           gate_hold: "PR #7: CI is still running",
           approved: "2026-01-01T00:00:00Z",
           review_round: 2,
@@ -186,7 +206,7 @@ describe("CardPeek", () => {
     expect(tip.querySelector(".kb-peek-ask em")?.textContent).toBe("now");
     expect(tip.querySelector(".kb-extblocked")?.textContent).toBe("blocked externally");
     expect(tip.querySelector(".kb-peek-ext")?.textContent).toBe("CI is down");
-    expect(tip.querySelector(".kb-blocked")?.textContent).toBe("⧗ waits for #7, #9");
+    expect(tip.querySelector(".kb-peek-waits")?.textContent).toBe("⧗ Waits for#7 Seven#9 Nine ✓");
     expect(tip.querySelector(".kb-held")?.textContent).toBe("⏳ PR #7: CI is still running");
     expect(tip.querySelector(".kb-approved")?.textContent).toBe("✓ approved");
     expect(tip.querySelector(".kb-round")?.textContent).toBe("round 2");

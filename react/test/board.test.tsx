@@ -521,6 +521,17 @@ describe("Board", () => {
         title: "Ask",
         parent: 5,
         blocked_by: [5],
+        waits_for: [
+          {
+            id: 5,
+            title: "The parent",
+            column: "doing",
+            column_label: "In progress",
+            done: false,
+            on_hold: false,
+            via: "parent",
+          },
+        ],
         needs_operator: true,
         question: "Which?",
         question_html: "<p>Which?</p>",
@@ -539,7 +550,11 @@ describe("Board", () => {
       Array.from(hold.querySelectorAll("[data-card-id]")).map((e) => [e.textContent, e.getAttribute("data-card-id")]),
     ).toEqual([["#5", "5"]]);
     expect(within(q).getByRole("button", { name: "Ship" }).querySelector("[data-card-id]")).toBeNull();
-    expect(screen.getByText("card #5")).toHaveAttribute("data-card-id", "5");
+    // card 928: the Dependencies section names the parent by title and it is not called done
+    const dep = within(screen.getByRole("heading", { name: /Dependencies/ }).closest("section")!).getByRole("button");
+    expect(dep).toHaveAttribute("data-card-id", "5");
+    expect(dep.textContent).toContain("The parent");
+    expect(dep.textContent).not.toContain("✓");
     fireEvent.click(hold);
     await waitFor(() => expect(api.calls).toContain("comment 2 Hold #5 first"), { timeout: 2000 });
   });
@@ -571,12 +586,23 @@ describe("Board", () => {
     expect(within(sec).getByRole("link")).toHaveAttribute("href", "https://ci.example/job/1");
   });
 
-  it("quick-add creates through the api and a parent-blocked card shows its badge", async () => {
-    const cards = [card({ id: 3, column: "waiting", title: "translation", parent: 2, blocked_by: [2] })];
+  it("quick-add creates through the api and a parent-blocked card shows its parent as a chip", async () => {
+    const waits_for = [
+      {
+        id: 2,
+        title: "article",
+        column: "queued",
+        column_label: "Queued",
+        done: false,
+        on_hold: false,
+        via: "parent" as const,
+      },
+    ];
+    const cards = [card({ id: 3, column: "waiting", title: "translation", parent: 2, blocked_by: [2], waits_for })];
     const api = fakeApi(boardData(content, cards), cards);
     render(<Host api={api} />);
     await screen.findByText("translation");
-    expect(screen.getByText("⧗ waits for #2")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Show card #2 article/ })).toHaveAttribute("data-card-id", "2");
     fireEvent.click(screen.getAllByText("+ Add a card")[0]!);
     const ta = screen.getByLabelText("New card title in Waiting");
     fireEvent.change(ta, { target: { value: "article: japan" } });

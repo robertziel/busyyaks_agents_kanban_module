@@ -4,6 +4,16 @@ All notable changes to busyyaks_agents_kanban_module are recorded here. The form
 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- A card shows what it waits for and what waits for it: card JSON `waits_for` / `blocks` (the parent on every host, whatever `dependencies` says, and the cards a `blocked_external` reason names), a hold that takes the cards of its chain with it (`Store#hold(also:)`, `Api#hold` `also`, the card body's `chain`). React: two rows under a tile's title ("Waits for" / "Blocks", a chip per card; a chip's click brings that card into view, hovering rings the linked cards), a "Dependencies" section in the card dialog replacing the sidebar line, and a modal that holds or releases the card with the cards of its chain; `KanbanApi.hold?(id, onHold, also?)`.
+
+### Changed
+
+- A card with cards waiting for it can be put on hold: the "finish or detach them first" refusal is gone. Agents still see nothing of a held card: its links, its id in a child's parent, blocked_by and activity lines are left out.
+
 ## [0.5.0] - 2026-12-14
 
 Together with [busyyaks](https://github.com/robertziel/busyyaks) 0.5.0 (the two always carry the same version).
