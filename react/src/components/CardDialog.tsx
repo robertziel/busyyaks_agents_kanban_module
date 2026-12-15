@@ -73,6 +73,9 @@ import {
   stepAt,
 } from "../lib/workflow";
 import { Select } from "./Select";
+import { Dependencies } from "./CardRelations";
+import { HoldChainModal } from "./HoldChainModal";
+import { holdOffer } from "../lib/relations";
 
 export type Panel = "labels" | "due" | "members" | "checklist" | "cover" | null;
 export const PANELS: Panel[] = ["labels", "due", "members", "checklist", "cover"];
@@ -83,6 +86,7 @@ type DialogProps = {
   panel: Panel;
   setPanel: (p: Panel) => void;
   onClose: () => void;
+  onOpenCard: (id: number) => void; // a card of the Dependencies section: open its dialog (card 928)
   onChanged: () => void;
   projectHref: string | null;
   dictationShortcut: KeyCombo | null; // the host's dictation key (null: none)
@@ -235,6 +239,7 @@ function CardDetail({
   panel,
   setPanel,
   onClose,
+  onOpenCard,
   onChanged,
   projectHref,
   dictateComment,
@@ -318,6 +323,7 @@ function CardDetail({
   // label each (AgentsAtWork); one that left stays through its exit animation.
   const present: PresentAgent[] = live.error || !live.value ? [] : live.value.present;
   const [details, setDetails] = useState(true);
+  const [holding, setHolding] = useState(false); // the hold modal (card 928)
   const [uploads, setUploads] = useState<{ key: number; name: string; pct: number; error?: string }[]>([]);
   const [dragging, setDragging] = useState(false);
   const [lightbox, setLightbox] = useState<{ url: string; name: string; a?: Attachment; video?: boolean } | null>(null);
@@ -538,6 +544,7 @@ function CardDetail({
   // the gate the card sits in (the handoff box is named after it); elsewhere a past handoff is shown as "Check"
   const handoffCol = gates.handoff?.columns.includes(c.column) ? c.column : null;
   const handoffTitle = t("handoff.title", { column: handoffCol ? colLabel(handoffCol) : t("handoff.check") });
+  const offer = holdOffer(data.chain, !!c.on_hold);
   const prNum = c.pr_url?.match(/\/pull\/(\d+)/)?.[1] ?? null;
 
   return (
@@ -903,6 +910,12 @@ function CardDetail({
               )}
               <p className="kb-q-foot muted">{t("blocked.explain")}</p>
             </section>
+          )}
+
+          {((c.waits_for?.length ?? 0) > 0 || (c.blocks?.length ?? 0) > 0) && (
+            <Section icon={<KbIcon name="link" />} title={t("deps.title")}>
+              <Dependencies card={c} onOpen={(n) => onOpenCard(n)} />
+            </Section>
           )}
 
           <Section
@@ -1389,7 +1402,10 @@ function CardDetail({
                 on={!!c.on_hold}
                 onClick={() => {
                   const hold = api.hold;
-                  if (hold) void run(() => hold(id, !c.on_hold));
+                  if (!hold) return;
+                  // others wait for this card or it waits for them (its chain): the modal asks which to hold with it
+                  if (holdOffer(data.chain, !!c.on_hold)) setHolding(true);
+                  else void run(() => hold(id, !c.on_hold));
                 }}
               />
             )}
@@ -1455,24 +1471,6 @@ function CardDetail({
                   </form>
                 )}
               </>
-            )}
-            {(c.parent || c.children > 0) && (
-              <p className="kb-side-meta muted kb-deps">
-                {c.parent && (
-                  <>
-                    {tx("side.waitsFor", {
-                      card: (
-                        <span className="kb-mention" data-card-id={c.parent} tabIndex={0}>
-                          {t("side.parentCard", { id: c.parent })}
-                        </span>
-                      ),
-                    })}
-                    {c.blocked_by.length > 0 ? <b className="err">{t("side.parentNotDone")}</b> : t("side.parentDone")}
-                    <br />
-                  </>
-                )}
-                {c.children > 0 && t("side.children", { n: c.children })}
-              </p>
             )}
             <p className="kb-side-meta muted">
               {t("side.created", { at: isoAt(c.created), by: c.created_by })}
@@ -1551,6 +1549,23 @@ function CardDetail({
         </aside>
       </div>
       {preview && prPreview?.({ card: c, link: preview, typeOf, onClose: () => setPreview(null) })}
+      {holding && api.hold && offer && (
+        <HoldChainModal
+          id={id}
+          title={c.title}
+          column={c.column}
+          columnLabel={c.column_label ?? colLabel(c.column)}
+          release={!!c.on_hold}
+          offer={offer}
+          onClose={() => setHolding(false)}
+          onConfirm={async (also) => {
+            await api.hold?.(id, !c.on_hold, also);
+            setHolding(false);
+            await reload();
+            onChanged();
+          }}
+        />
+      )}
       {lightbox && (
         <Lightbox
           {...lightbox}

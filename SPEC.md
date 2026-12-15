@@ -401,10 +401,29 @@ host's own ledger records each run. Prefix `""` = the unprefixed table names (a 
   and `kanban_board` (archived too) leaves it out. The operator moves it by hand (it stays on hold); a move into a
   terminal column ends the hold with the flags. Released → `on_hold_at` null, at the bottom of its column, ownerless
   (`adopt_ownerless`: the lead takes it like any ownerless card). Refused on an archived card, a terminal column's card
-  and a session board's card, and while any unarchived card (a held one too) waits for it as its parent ("finish or detach them first"); a held
-  card is never a parent (`parent!`: "on hold: release it first"), never in `children` / a card's `children` count, never
-  in `members` or agents-at-work presence, and `kanban_pr_assign` of a PR it holds is refused without its id ("the PR of
-  another card").
+  and a session board's card. A card with cards waiting for it MAY be held (card 928: a hold is undone by a release); the
+  operator chooses the chain with it: `Store#hold(id, by:, on_hold:, also: [ids])` holds (or releases) the card and every
+  id of `also` in ONE transaction, each with exactly the effects of its own hold / release (owner released, pings dropped,
+  activity line, sub-board check, adoption after a release). Every id of `also` must be in the card's chain
+  (`Store#chain`) and holdable (to release: on hold) — else `Invalid` naming the id and the reason, nothing changes. A
+  held card is never a NEW parent (`parent!`: "on hold: release it first"), never in `children` / a card's `children`
+  count, never in `members` or agents-at-work presence, and `kanban_pr_assign` of a PR it holds is refused without its id
+  ("the PR of another card"). A card that waits for a held card keeps its parent: the operator sees it (`waits_for`,
+  `on_hold: true`); an agent never does (Tools: `waits_for` / `blocks` entries on hold are left out, `parent` is null and
+  `blocked_by` omits it, the activity lines "waits for card #N" / "parent: #N" read "a card on hold", and a refusal because
+  of an enforced held parent says "a card on hold" without its id).
+- LINKS (card 928, `Store#card_links`, card JSON `waits_for` / `blocks`, decorated cards): `waits_for` = the card's parent (on
+  every host, `dependencies` or not; an archived parent stays, `archived: true`) and the cards its `blocked_external`
+  reason names while it is blocked; `blocks` = the live cards whose parent it is and the blocked ones whose reason
+  names it. Entry `{id, title, column, column_label, done, on_hold, via: "parent" | "blocked"}`; same board only, never
+  the card itself, one entry per card (a block that names it wins over the parent link, so a card that is a child AND names its parent shows `via: "blocked"`), ordered by id, `done` = in a done column of its board; `blocks` leaves out every card in a terminal column (done or cancelled: it waits for nothing), `waits_for` keeps a cancelled parent. A reason
+  names a card by `CardLinks.card_ids_in`: the chip rule (`card #N`, or a bare `#N`; never `PR #N`, a comment, nor the
+  bare number of the card's own PR). A constant number of queries per `decorate` call. `blocked_by` keeps its meaning:
+  the ENFORCED unfinished parents (empty where `dependencies` is false).
+- CHAIN (`Store#chain(card)`, the operator's card body `chain: {dependents, blockers}` — never Tools): `dependents` =
+  everything that waits for the card, directly or through others; `blockers` = everything it waits for, the same way
+  (transitive over the links, cycle-safe, walking through held cards). Entry = a link entry without `via`, with `holdable`
+  (not archived, not in a terminal column, not on hold, not on a session board); each side ordered by id, `dependents` first in the object.
 - ACKNOWLEDGE (`Store#acknowledge(id, by:, acknowledged: true)`, the operator's only — `Api#acknowledge`; no MCP tool): sets
   `ack_at` / `ack_by` on a live card waiting in a gate (a waiting column), logged `acknowledge` "acknowledged the wait in
   <column>" (undo: "undid the acknowledgement of the wait in <column>"); not progress, changes nothing else (column,
@@ -436,7 +455,7 @@ host's own ledger records each run. Prefix `""` = the unprefixed table names (a 
   (`Board#owner_watched_columns`; parked included — a released parked card only loses owner + assignee); only a card in
   the FIRST working column moves (→ the queued column): a finished or cancelled card keeps its owner and assignee as
   history.
-- Parent: same board, live, not self, no cycle; `blocked_by` = the unfinished parents (0 or 1 today).
+- Parent: same board, live, not on hold, not self, no cycle; `blocked_by` = the unfinished parents (0 or 1 today; only where `dependencies` is true); `waits_for` / `blocks` (§ 4 LINKS) list the parent and what it blocks on every host.
 - Agent sessions (`agent_sessions`): one open registration per session name (`Store#register_session`, refused twice);
   registering ADOPTS the board's ownerless live cards in the type's `takes` columns (owner = the session, assignee =
   its agent name, logged, the operator's undelivered comments relayed); `sessions_sync(live, grace:)` ends a
@@ -503,7 +522,7 @@ host's own ledger records each run. Prefix `""` = the unprefixed table names (a 
 ## 5. JSON shapes
 
 Card: `Store#card_json` (board face) + `description`, `description_html`, `qa_html`, `question_html`, `checklists`
-on a single card; `parent`, `children`, `blocked_by` (the unfinished parents), `metadata`, `transitions`,
+on a single card; `parent`, `children`, `blocked_by` (the enforced unfinished parents), `waits_for` / `blocks` (§ 4 LINKS), `metadata`, `transitions`,
 `needs_operator` (bool), `blocked` (`{reason, url, by, at}` | null), `review_round` (the rounds in the card's current
 review column | null) always. Board: `Api#board` — `columns:
 [{column,label,type,operator_only,cards}]`, `labels`, `config` (the host config), `board` (§ 2a: `{columns, transitions,
@@ -727,14 +746,38 @@ Newest first; a heading names the `Schema::VERSION` step when the change brought
 
 - `cards.on_hold_at` (Integer) + `on_hold_by` (String): a host migration calls `migrate!(db, prefix:, to: 15)`; its
   rollback drops the two columns (a held card becomes a live card again).
-- `Api#hold(id, {on_hold: true|false}, by:)` → the card body (422 on an unknown field, a non-boolean, an archived or a
-  finished card); the host routes it (busyyaks: `POST /api/cards/:id/hold`). `Api#board` / `#board_rev` take
+- `Api#hold(id, {on_hold: true|false, also?: [card ids]}, by:)` → the card body (422 on an unknown field, a non-boolean, an `also` that is not a list of integers, an `also` card outside the chain or not holdable, an archived or a
+  finished card; card 928); the body's `chain` is § 4 CHAIN; the host routes it (busyyaks: `POST /api/cards/:id/hold`). `Api#board` / `#board_rev` take
   `on_hold:` (the On hold view) and the board JSON carries `view` (`board` | `on_hold`) + `on_hold_count`; card JSON
   `on_hold: {at, by} | null`.
 - React: `KanbanApi.hold?(id, onHold)` (optional: absent = no toggle, no button), `board` / `boardRev` opts
   `onHold?`, `BoardView.onHold?` (busyyaks binds it to the URL). The header's "On hold · N" toggle swaps the columns
   for the held cards (no composer there); the card dialog's Put on hold / Release hold.
 - Agents: no tool, no wording — a held card does not exist for them.
+
+### Card 928 — what a card waits for / blocks; hold with the chain (React)
+
+- Types: `Card.waits_for?` / `blocks?` (`CardRelation`: `{id, title, column, column_label, done, on_hold, via, archived?}`),
+  `CardData.chain?` (`{dependents, blockers}` of `ChainEntry` = a relation without `via` + `holdable`);
+  `KanbanApi.hold?(id, onHold, also?: number[])`.
+- The tile (`CardItem`): directly under the title (`TileRelations`, `lib/relations.ts` `tileRows`), a `.kb-rel` block with at
+  most two rows, "⧗ Waits for" (an unfinished parent and every card a block names; a finished block target is ticked and
+  muted, a finished parent is no wait) and "⤳ Blocks" — a label and a glyph, not colour alone. A chip is a full-line button
+  (`data-card-id`, so CardPeek works) of two lines: the column's dot (`kb-c-<column>`), `#id`, the column's label, ✓ / "on hold";
+  then the title at the chip's full width with an ellipsis; at most three per row, then "+N more" that opens the tile's own card. A chip's click never opens the tile's
+  card: the linked card is brought into view with the strip's `reveal` (its list unfolded when folded); a card the view does
+  not show (on hold, filtered, behind "Load older", archived) opens its dialog. Hovering or focusing a tile rings the cards
+  it links to (`kb-lit-waits` solid, `kb-lit-blocks` dashed; a class on those tiles only, no re-render). The blocked badge
+  reads just "⛔ blocked" (the reason in its title) when its reason's cards are chips (`reasonIsChips`); the old
+  "waits for #N" badge is gone.
+- The card dialog: the sidebar `kb-deps` line is replaced by a "Dependencies" section above the description (`Dependencies`:
+  the same two groups, each headed with its count ("Blocks · 30"), id · title · column pill · ✓ when done · "on hold" · "archived"; a click opens that card; a group of more than 5 shows its first 5 rows and a "Show all N" / "Show fewer" button (`aria-expanded`) that expands it in place). CardPeek's
+  "waits for" lists id + title from `waits_for`.
+- Put on hold / Release hold: with no other holdable (to release: held) card in `CardData.chain` it goes at once, as
+  before; else `HoldChainModal` (a `<dialog>` opened with `showModal` above the card dialog; Esc, Cancel and a click on the backdrop close it, a click inside its box never does; the title and the buttons stay in view while a long list scrolls; the box is at most `min(100vh - 32px, 640px)` high and a border above the buttons is the scroll cue; each group's legend reads "<ticked> of <total>" and a group of several cards has one button that ticks all of it, or unticks all when all are ticked; the focus returns to the button that opened it however it ends; with no other card ticked "Hold N cards" is not drawn and "Hold only #N" is the primary button; at phone width the buttons stack at full width, the primary first) lists
+  the card, "Wait for this card" (ticked) and "This card waits for" (not ticked), a checkbox row each; "Hold only #N" /
+  "Hold N cards" (release: "Release only #N" / "Release N cards") call `api.hold(id, onHold, also)`; a refusal stays in the
+  modal with the server's reason.
 
 ### Schema v14 — a card's PRs are a list (kanban_pr_assign adds, kanban_pr_unassign removes)
 

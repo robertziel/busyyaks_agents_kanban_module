@@ -754,6 +754,8 @@ module AgentsKanban
                                          at: iso(c[:blocked_at]), },
             review_round: review_rounds(c)[c[:column]],
             parent: c[:parent_id], children: c[:children], blocked_by: c[:blocked_by], metadata: c[:metadata],
+            # card 928: what it waits for / what waits for it (Store#card_links; decorated cards only)
+            waits_for: c[:waits_for], blocks: c[:blocks],
             # the column the card was split from (it waits in the split column) and its sub-board's rollup
             # {slug, branch, total, done, cancelled, columns: [{key, label, count}]} (decorated cards only; nil = none)
             split_from: c[:split_from], sub_board: c[:sub_board],
@@ -1328,43 +1330,103 @@ module AgentsKanban
     # for it; only the operator moves it (by hand). Released → back in the board's normal view at the bottom of its
     # column, ownerless: the board's lead adopts it as any ownerless card. Refused on an archived card, a card in a
     # terminal column, and a session board's card (only its session acts there).
-    def hold(id, by:, on_hold: true)
+    #
+    # also: (card 928) further card ids the operator confirmed, put on hold (or released) WITH it in one transaction,
+    # each with exactly the effects of its own hold / release. Every one must belong to the card's chain (Store#chain)
+    # and be holdable (on hold, to be released), else Invalid naming the id and the reason, and nothing changes.
+    # A card that has cards waiting for it may be held: it is only a hold, and a hold is undone by a release.
+    def hold(id, by:, on_hold: true, also: [])
       c = card!(id)
-      return c if on_hold == !c[:on_hold_at].nil?
+      extra = hold_also!(c, also, on_hold)
+      return c if extra.empty? && on_hold == !c[:on_hold_at].nil?
 
+      hold_check!(c, on_hold) unless on_hold == !c[:on_hold_at].nil?
+      by = who!(by)
+      now = @clock.call
+      group = (on_hold == !c[:on_hold_at].nil? ? [] : [c]) + extra
+      @db.transaction { group.each { |g| hold_one!(g, by, now, on_hold) } }
+      group.each { |g| adopt_ownerless(only: g[:id]) } unless on_hold
+      card(id)
+    end
+
+    # The refusals of a hold / release of one card (the same for the card and for each of `also`).
+    def hold_check!(c, on_hold)
       b = board_of(c[:project_slug])
       raise Invalid, "card ##{c[:id]} is archived" if c[:archived_at]
       raise Invalid, "card ##{c[:id]} is on a session board: only its session acts there" if session_slug?(c[:project_slug])
       raise Invalid, "card ##{c[:id]} is in #{b.label(c[:column])} — its work is over" if on_hold && b.terminal?(c[:column])
-      kids = on_hold ? cards.where(parent_id: c[:id], archived_at: nil).order(:id).select_map(:id).map { |k| "##{k}" } : []
-      if kids.any?
-        # a child waits for its parent to finish: a held parent would hold its children (and show agents its id) — a
-        # held child too (released, it would wait on the held parent)
-        raise Invalid, "card ##{c[:id]} has cards waiting for it (#{kids.join(', ')}): finish or detach them first"
-      end
+    end
 
-      by = who!(by)
-      now = @clock.call
-      @db.transaction do
-        if on_hold
-          cards.where(id: c[:id]).update(on_hold_at: now, on_hold_by: by, owner_session: nil, owner_socket: nil,
-                                         assignee: nil, updated_at: now, ack_at: nil, ack_by: nil) # hold ends it (card 907)
-          pings_t.where(card_id: c[:id], status: "pending").update(status: "failed", error: "card put on hold",
-                                                                    done_at: now)
-          renumber_column(c[:project_slug], c[:column])
-          was = [c[:owner_session] && "owner session #{c[:owner_session]}", c[:assignee] && "assignee #{c[:assignee]}"]
-                .compact
-          was = was.empty? ? "" : " — #{was.join(' and ')} released"
-          log(c[:id], "hold", "put on hold in #{b.label(c[:column])}#{was}", by)
-          sub_board_check!(c[:project_slug])
-        else
-          at_end = live(c[:project_slug]).where(column: c[:column]).count
-          cards.where(id: c[:id]).update(on_hold_at: nil, on_hold_by: nil, position: at_end, updated_at: now)
-          log(c[:id], "hold", "released from hold in #{b.label(c[:column])}", by)
-        end
+    # `also` → the cards (rows), each checked: an id (Integer), not the card itself, in its chain, in the state a hold /
+    # release needs, and holdable. Raises before anything is written.
+    def hold_also!(c, also, on_hold)
+      raise Invalid, "also must be a list of card ids" unless also.is_a?(Array) && also.all?(Integer)
+
+      ids = also.uniq
+      raise Invalid, "also lists card ##{c[:id]} itself" if ids.include?(c[:id])
+      return [] if ids.empty?
+
+      ch = chain(c)
+      known = (ch[:dependents] + ch[:blockers]).map { |e| e[:id] }
+      ids.each { |i| raise Invalid, "card ##{i} is not in the chain of card ##{c[:id]}" unless known.include?(i) }
+      cards.where(id: ids).order(:id).all.each do |r|
+        raise Invalid, "card ##{r[:id]} is #{on_hold ? 'already' : 'not'} on hold" if on_hold == on_hold?(r)
+
+        hold_check!(r, on_hold)
       end
-      adopt_ownerless(only: c[:id]) unless on_hold
-      card(id)
+    end
+
+    # One card's hold / release (inside Store#hold's transaction).
+    def hold_one!(c, by, now, on_hold)
+      b = board_of(c[:project_slug])
+      if on_hold
+        cards.where(id: c[:id]).update(on_hold_at: now, on_hold_by: by, owner_session: nil, owner_socket: nil,
+                                       assignee: nil, updated_at: now, ack_at: nil, ack_by: nil) # hold ends it (card 907)
+        pings_t.where(card_id: c[:id], status: "pending").update(status: "failed", error: "card put on hold", done_at: now)
+        renumber_column(c[:project_slug], c[:column])
+        was = [c[:owner_session] && "owner session #{c[:owner_session]}", c[:assignee] && "assignee #{c[:assignee]}"].compact
+        was = was.empty? ? "" : " — #{was.join(' and ')} released"
+        log(c[:id], "hold", "put on hold in #{b.label(c[:column])}#{was}", by)
+        sub_board_check!(c[:project_slug])
+      else
+        at_end = live(c[:project_slug]).where(column: c[:column]).count
+        cards.where(id: c[:id]).update(on_hold_at: nil, on_hold_by: nil, position: at_end, updated_at: now)
+        log(c[:id], "hold", "released from hold in #{b.label(c[:column])}", by)
+      end
+    end
+
+    # The chain of a card (card 928), transitive over card_links, cycle-safe, held cards walked through:
+    #   dependents = everything that waits for it, directly or through others (the `blocks` links);
+    #   blockers   = everything it waits for, the same way (the `waits_for` links).
+    # → {dependents: [entry], blockers: [entry]}, entry = card_links' without `via`, with holdable (not archived, not in
+    # a terminal column, not on hold, not on a session board), ordered by id. The card itself is never in it.
+    def chain(c)
+      { dependents: chain_side(c, :blocks), blockers: chain_side(c, :waits_for) }
+    end
+
+    def chain_side(c, key)
+      seen = { c[:id] => true }
+      out = []
+      frontier = [c]
+      until frontier.empty?
+        links = card_links(frontier, boards_for(frontier.map { |f| f[:project_slug] }.uniq))
+        fresh = frontier.flat_map { |f| links[f[:id]][key] }.reject { |e| seen[e[:id]] }.uniq { |e| e[:id] }
+        fresh.each { |e| seen[e[:id]] = true }
+        out.concat(fresh)
+        frontier = cards.where(id: fresh.map { |e| e[:id] }).all
+      end
+      holdable = chain_holdable(out)
+      out.sort_by { |e| e[:id] }.map { |e| e.except(:via).merge(holdable: holdable[e[:id]]) }
+    end
+
+    def chain_holdable(entries)
+      rows = cards.where(id: entries.map { |e| e[:id] }).select(:id, :project_slug, :column, :archived_at, :on_hold_at).all
+      boards = boards_for(rows.map { |r| r[:project_slug] }.uniq)
+      rows.to_h do |r|
+        b = boards[r[:project_slug]]
+        [r[:id], r[:archived_at].nil? && r[:on_hold_at].nil? && !session_slug?(r[:project_slug]) &&
+                 !(b.column?(r[:column]) && b.terminal?(r[:column])),]
+      end
     end
 
     def on_hold?(c) = !c[:on_hold_at].nil?
@@ -4125,7 +4187,7 @@ module AgentsKanban
 
       agent_move_rules!(b, c, column, handoff: handoff) if agent
       workflow_check!(b, c, column, agent) unless withdraw
-      blocked!(b, column, c[:blocked_by], "card ##{c[:id]}")
+      blocked!(b, column, c[:blocked_by], "card ##{c[:id]}", agent: agent)
       # last (card #497): a move refused by any other rule (the agent rules, the workflow, a block) never asks CI nor
       # clears a needs-rebase mark, and says its own reason
       rebase_hold!(b, c, column) if agent
@@ -4580,10 +4642,14 @@ module AgentsKanban
     end
 
     # The dependency rule: `column` (nil = a claim) is refused while any parent is unfinished.
-    def blocked!(b, column, unfinished_ids, what, claim: false)
+    # agent: a parent on hold is out of the agent's sight (SPEC § 4): the refusal says "a card on hold", no id, no title.
+    def blocked!(b, column, unfinished_ids, what, claim: false, agent: claim)
       deps = b.dependencies
       return if !deps || unfinished_ids.nil? || unfinished_ids.empty?
       return unless claim || deps.blocked.include?(column)
+
+      held = agent ? on_hold_ids(unfinished_ids) : []
+      return blocked_by_held!(what, claim, b, column, deps, unfinished_ids, held) if held.any?
 
       verb = claim ? "cannot be claimed" : "cannot enter #{b.label(column)}"
       never = never_finishing(unfinished_ids)
@@ -4592,6 +4658,14 @@ module AgentsKanban
       raise Invalid, "#{what} #{verb} while it waits for " \
                      "card#{'s' if unfinished_ids.size > 1} ##{unfinished_ids.join(', #')} " \
                      "(not yet in #{deps.done.map { |k| b.label(k) }.join(' / ')}#{dead})#{out}"
+    end
+
+    def blocked_by_held!(what, claim, b, column, deps, ids, held)
+      verb = claim ? "cannot be claimed" : "cannot enter #{b.label(column)}"
+      shown = ids - held
+      named = shown.empty? ? "" : "card#{'s' if shown.size > 1} ##{shown.join(', #')} and "
+      raise Invalid, "#{what} #{verb} while it waits for #{named}a card on hold " \
+                     "(not yet in #{deps.done.map { |k| b.label(k) }.join(' / ')})"
     end
 
     # The unfinished parents that will never finish as they are — archived, or in a terminal column that finishes
@@ -4736,8 +4810,11 @@ module AgentsKanban
       marks = rebase_marks(ids)
       queues = approved_queues(list, boards)
       subs = sub_board_rollups(list)
+      links = card_links(list, boards)
       list.each do |c|
         b = boards[c[:project_slug]]
+        c[:waits_for] = links[c[:id]][:waits_for]
+        c[:blocks] = links[c[:id]][:blocks]
         c[:sub_board] = subs[sub_slug(c[:project_slug], c[:id])] if sub_boards?
         c[:approved_queue] = queues[c[:id]]
         c[:needs_rebase] = marks[c[:id]]
@@ -4756,6 +4833,56 @@ module AgentsKanban
         c[:dialog] = dialog_json(dialogs[c[:dialog_id]])
         c[:children] = kids[c[:id]] || 0
         c[:blocked_by] = c[:parent_id] && open.include?(c[:parent_id]) ? [c[:parent_id]] : []
+      end
+    end
+
+    LINK_COLUMNS = %i[id title column project_slug parent_id on_hold_at archived_at].freeze
+
+    # The two lists of every card of `list`, in a constant number of queries (card #928): {id => {waits_for:, blocks:}}.
+    #   waits_for: its parent (whatever the host's `dependencies` says; an archived one stays, archived: true) and, while
+    #              it is blocked externally, the cards its reason names (CardLinks.card_ids_in), live ones only;
+    #   blocks:    the live cards not in a terminal column (done or cancelled) whose parent it is, and the blocked
+    #              ones whose reason names it.
+    # Entry {id, title, column, column_label, done, on_hold, via: "parent" | "blocked"} (+ archived: true); the same board
+    # only, never the card itself, one entry per card (a block that names it wins over the parent link), ordered by id.
+    # `done` = in a done column; `blocks` leaves out every card in a terminal column (a cancelled card waits for nothing).
+    def card_links(list, boards)
+      slug_of = list.to_h { |c| [c[:id], c[:project_slug]] }
+      named = list.to_h { |c| [c[:id], c[:blocked_at] ? CardLinks.card_ids_in(c[:blocked_reason], pr_url: c[:pr_url]) : []] }
+      kids = cards.where(parent_id: slug_of.keys, archived_at: nil).select(*LINK_COLUMNS).all
+      blockers = cards.where(project_slug: slug_of.values.uniq, archived_at: nil).exclude(blocked_at: nil)
+                      .select(*LINK_COLUMNS, :blocked_reason, :pr_url).all
+      namers = blockers.to_h { |r| [r[:id], CardLinks.card_ids_in(r[:blocked_reason], pr_url: r[:pr_url])] }
+      wanted = (list.filter_map { |c| c[:parent_id] } + named.values.flatten).uniq
+      rows = cards.where(id: wanted).select(*LINK_COLUMNS).all.to_h { |r| [r[:id], r] }
+      boards = boards.merge(boards_for((kids + blockers + rows.values).map { |r| r[:project_slug] }.uniq - boards.keys))
+      entry = lambda do |r, via|
+        b = boards[r[:project_slug]]
+        col = r[:column]
+        e = { id: r[:id], title: r[:title], column: col, column_label: b.column?(col) ? b.label(col) : col,
+              done: b.column?(r[:column]) && b.done?(r[:column]), on_hold: !r[:on_hold_at].nil?, via: via, }
+        r[:archived_at] ? e.merge(archived: true) : e
+      end
+      ended = ->(r) { boards[r[:project_slug]].column?(r[:column]) && boards[r[:project_slug]].terminal?(r[:column]) }
+      list.to_h do |c|
+        up = {}
+        up[c[:parent_id]] = entry.call(rows[c[:parent_id]], "parent") if c[:parent_id] && rows[c[:parent_id]]
+        named[c[:id]].each do |n|
+          r = rows[n]
+          next if n == c[:id] || r.nil? || r[:archived_at] || r[:project_slug] != c[:project_slug]
+
+          up[n] = entry.call(r, "blocked") # a block names it: that wins over the parent link (one entry per card)
+        end
+        down = {}
+        kids.each { |r| down[r[:id]] = entry.call(r, "parent") if r[:parent_id] == c[:id] && !ended.call(r) }
+        blockers.each do |r|
+          next if r[:id] == c[:id] || r[:project_slug] != c[:project_slug] || !namers[r[:id]].include?(c[:id])
+
+          next if ended.call(r) # a card in a terminal column (done, cancelled) waits for nothing
+
+          down[r[:id]] = entry.call(r, "blocked")
+        end
+        [c[:id], { waits_for: up.values.sort_by { |e| e[:id] }, blocks: down.values.sort_by { |e| e[:id] } }]
       end
     end
 

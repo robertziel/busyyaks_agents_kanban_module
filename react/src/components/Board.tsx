@@ -81,6 +81,7 @@ import type {
   Card,
   CardData,
   CardFull,
+  CardRelation,
   ColumnKey,
   SessionLinks,
   SubBoardRollup,
@@ -92,6 +93,8 @@ import { HereNow } from "./Faces";
 import { BoardEditor } from "./BoardEditor";
 import { WorkflowMini } from "./WorkflowMini";
 import { CardDialog, PANELS, type Panel } from "./CardDialog";
+import { TileRelations } from "./CardRelations";
+import { linkedIds, reasonIsChips } from "../lib/relations";
 import { KbIcon, type IconName } from "./KbIcon";
 import { Select } from "./Select";
 import { MicButton } from "./MicButton";
@@ -482,6 +485,24 @@ export function Board({
   }, []);
 
   const openCard = (id: number, p: Panel = null) => onView({ card: id, panel: p });
+  // hovering or focusing a tile with links rings the cards it points at (a class on those tiles only, no re-render)
+  const lit = useRef<HTMLElement[]>([]);
+  const light = (c: Card | null) => {
+    for (const el of lit.current) el.classList.remove("kb-lit-waits", "kb-lit-blocks");
+    lit.current = [];
+    if (!c) return;
+    const { waits, blocks } = linkedIds(c);
+    for (const [ids, cls] of [
+      [waits, "kb-lit-waits"],
+      [blocks, "kb-lit-blocks"],
+    ] as const)
+      for (const id of ids) {
+        const el = root.current?.querySelector<HTMLElement>(`.kb-card[data-id="${id}"]`);
+        if (!el) continue;
+        el.classList.add(cls);
+        lit.current.push(el);
+      }
+  };
   const config: HostConfig | undefined = data?.config;
   const board: BoardShapeData | undefined = data?.board;
   const host = useMemo<KanbanHostValue | null>(
@@ -554,7 +575,7 @@ export function Board({
     // Enter / Space on a focused control outside a card (a step button, a list menu, a link) is that control's own
     // press — never the hovered card's shortcut, which would swallow the click
     const control = (document.activeElement as HTMLElement | null)?.closest("button, a[href], summary");
-    if ((k === "Enter" || k === " ") && control && !control.closest(".kb-card")) return;
+    if ((k === "Enter" || k === " ") && control && (!control.closest(".kb-card") || control.closest(".kb-rel"))) return;
     const handled = () => e.preventDefault();
 
     if (k === "?") return (handled(), setHelp((h) => !h));
@@ -655,6 +676,14 @@ export function Board({
     if (filtering || unfolded.includes(col.column)) return { shown: view, older: [] as Card[] };
     const { recent, older } = splitStale(view, col.hide_after_hours, nowMs);
     return { shown: recent, older };
+  };
+  // a link chip (card 928): the linked card is brought into view (its list unfolded when folded); a card the view does
+  // not show (on hold, filtered, folded behind "Load older", archived, another board) opens its dialog instead
+  const showLinked = (id: number, column: ColumnKey) => {
+    const col = cols.find((x) => x.column === column);
+    if (!col || !foldOf(col).shown.some((x) => x.id === id)) return openCard(id);
+    if (collapsed.includes(column)) toggleCollapse(column);
+    setReveal({ id, column });
   };
   const shownTotal = cols.reduce((n, c) => n + viewOf(c.cards).length, 0);
   const colorOf = new Map(data.labels.map((l) => [l.name, l.color]));
@@ -1158,6 +1187,8 @@ export function Board({
                               dragging={drag?.id === c.id}
                               busy={busy === c.id}
                               onOpen={() => openCard(c.id)}
+                              onLink={(r) => showLinked(r.id, r.column)}
+                              onLight={(on) => light(on ? c : null)}
                               onToggleNames={() => {
                                 setNames(!names);
                                 writeStore("kb-label-names", !names);
@@ -1261,6 +1292,7 @@ export function Board({
             setPanel={(p) => onView({ panel: p })}
             projectHref={projectHref ?? null}
             dictationShortcut={dictation?.shortcut ?? null}
+            onOpenCard={(n) => openCard(n)}
             onClose={() => {
               focusId.current = openId;
               onView({ card: null, panel: null });
@@ -1296,6 +1328,8 @@ type CardItemProps = {
   dragging: boolean;
   busy: boolean;
   onOpen: () => void;
+  onLink: (r: CardRelation) => void; // a link chip: bring that card into view (or open it)
+  onLight: (on: boolean) => void; // hover / focus: the linked cards on the board are ringed (card 928)
   onToggleNames: () => void;
   onHover: (on: boolean) => void;
   onDragStart: (e: DragEvent<HTMLLIElement>) => void;
@@ -1340,6 +1374,8 @@ function CardItem({
   dragging,
   busy,
   onOpen,
+  onLink,
+  onLight,
   onToggleNames,
   onHover,
   onDragStart,
@@ -1372,10 +1408,20 @@ function CardItem({
         }
         onDragStart={onDragStart}
         onDragEnd={onDragEnd}
-        onMouseEnter={() => onHover(true)}
-        onMouseLeave={() => onHover(false)}
+        onMouseEnter={() => {
+          onHover(true);
+          onLight(true);
+        }}
+        onMouseLeave={() => {
+          onHover(false);
+          onLight(false);
+        }}
+        onFocus={() => onLight(true)}
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget)) onLight(false);
+        }}
         onClick={(e) => {
-          if ((e.target as HTMLElement).closest("a, .kb-strips")) return;
+          if ((e.target as HTMLElement).closest("a, .kb-strips, .kb-rel")) return;
           onOpen();
         }}
       >
@@ -1405,6 +1451,7 @@ function CardItem({
           </button>
         )}
         <span className="kb-title">{c.title}</span>
+        <TileRelations card={c} onLink={onLink} onOpen={onOpen} />
         <div className="kb-badges">
           {c.waiting && (
             <span className="kb-needsyou" title={t("card.needsYouTitle")}>
@@ -1445,7 +1492,9 @@ function CardItem({
                   : t("card.blockedTitle", { by: c.blocked.by ?? "?", reason: c.blocked.reason ?? "" })
               }
             >
-              {t("card.blocked", { reason: (c.blocked.reason ?? "").slice(0, 60) })}
+              {reasonIsChips(c)
+                ? t("card.blockedShort")
+                : t("card.blocked", { reason: (c.blocked.reason ?? "").slice(0, 60) })}
             </span>
           )}
           {c.gate_hold && (
@@ -1492,11 +1541,6 @@ function CardItem({
           {noListener(c, listened) && (
             <span className="kb-nolisten" title={t("card.noListenerTitle", { assignee: c.assignee ?? "" })}>
               {t("card.noListener")}
-            </span>
-          )}
-          {c.blocked_by.length > 0 && (
-            <span className="kb-blocked" title={t("card.waitsForTitle", { cards: c.blocked_by.join(", #") })}>
-              {t("card.waitsFor", { cards: c.blocked_by.join(", #") })}
             </span>
           )}
           {c.approved && (
