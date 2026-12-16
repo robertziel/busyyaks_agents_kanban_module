@@ -824,7 +824,7 @@ module AgentsKanban
     # owner_session: the card is OWNED from its first second (assignee = by, owner = that session): the rule for a card
     # an agent creates — Tools pass the agent's session, so no card an agent made ever waits for a claim.
     def create(slug:, title:, by:, column: nil, notes: "", labels: [], assignee: nil, priority: nil, due: nil, parent: nil,
-               metadata: nil, agent: false, owner_session: nil, owner_socket: "default")
+               metadata: nil, agent: false, owner_session: nil, owner_socket: "default", unowned: nil)
       board!(slug)
       b = board_of(slug)
       column = column.nil? ? b.default_column : column!(b, column)
@@ -884,6 +884,7 @@ module AgentsKanban
                elsif owner then " · owner session: #{owner} (#{by})"
                elsif elsewhere then " · not owned: #{owner_session.to_s.strip} is registered for #{elsewhere}, not #{slug}"
                elsif capped then " · not owned: #{capped_why(capped)} — the lead dispatches it"
+               elsif unowned then " · not owned: #{unowned}"
                else ""
                end
         log(id, "create", "created in #{b.label(column)}#{note}", by)

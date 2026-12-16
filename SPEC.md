@@ -471,7 +471,7 @@ host's own ledger records each run. Prefix `""` = the unprefixed table names (a 
   `adopt_ownerless`) never gives it more than the cap. The cap counts the session's cards on its project's board AND
   its sub-boards (§ 2c), and a split card stays open: at `max_cards: 1` the epic's worker files the sub-cards
   ownerless and the lead dispatches them. An unregistered session has no type: no cap. `Store#create(owner_session:)` (Tools: `tmux_session`, or an
-  `author` that is a registered agent name) — `Tools` refuse an agent `kanban_create` that resolves to no session.
+  `author` that is a registered agent name) — `Tools` create an agent `kanban_create` that resolves to no session (a session the host did not launch) OWNERLESS, `created_by` = author, the create log saying "not owned: …"; a named `tmux_session` must still be live.
   Only on the board that session is registered for: a card it creates on ANOTHER project's board is ownerless (the
   creator is `created_by` only; that project's intake and sessions take it), and `Store#claim` refuses a session
   registered for another project. An unregistered session cannot be checked.
@@ -611,7 +611,7 @@ primitives, for a host without its own).
 | what went wrong | the rule that makes it impossible or loud |
 |---|---|
 | 1 after a reboot the watchdog released a project's cards; the next session for it listened to nothing until somebody claimed by hand | a launch REGISTERS the session for its project and type before it starts; registration adopts the project's ownerless cards in the type's `takes` columns (engine, not prompt); the prompt's `{cards}` tells the agent what it owns |
-| 2 an agent created a card and never claimed it; the operator's moves reached nobody | `kanban_create` by an agent is owned by its session from the insert (`tmux_session`, or the registered `agent_name` as author) — or refused |
+| 2 an agent created a card and never claimed it; the operator's moves reached nobody | `kanban_create` by an agent is owned by its session from the insert (`tmux_session`, or the registered `agent_name` as author) — a session the host did not launch (neither) files it ownerless for the board's lead, never refused |
 | 3 an agent asked in plain chat; the card never reached Human input | the ask gate takes `tmux_session` (claim + ask in one call); `Tools#instructions` is the MCP server's instruction text, worded from the config, for every host; the type's prompt template carries the same rule. What the engine cannot see (a question typed in chat) it cannot move — the prompt is the remaining lever, now config |
 | 4 a dialog question from the day before still attached to a card | `expire_dialogs` runs before every delivery and in every watch pass: a dialog no longer on the screen closes its question and returns the card to work |
 | 5 three uncoordinated sessions for one project | `concurrency.max_sessions` + `agent_types[].max` / `max_per_project` refuse the launch with who runs; the UI greys the pill with the cap it hits |
