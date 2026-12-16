@@ -75,6 +75,7 @@ import {
 import { Select } from "./Select";
 import { Dependencies } from "./CardRelations";
 import { HoldChainModal } from "./HoldChainModal";
+import { WithdrawModal } from "./WithdrawModal";
 import { holdOffer } from "../lib/relations";
 
 export type Panel = "labels" | "due" | "members" | "checklist" | "cover" | null;
@@ -324,6 +325,9 @@ function CardDetail({
   const present: PresentAgent[] = live.error || !live.value ? [] : live.value.present;
   const [details, setDetails] = useState(true);
   const [holding, setHolding] = useState(false); // the hold modal (card 928)
+  // the withdraw confirm, armed for ONE approval (its timestamp): once the card is no longer approved, or is
+  // approved again, it is not shown, so it is never left armed
+  const [withdrawFor, setWithdrawFor] = useState<string | null>(null);
   const [uploads, setUploads] = useState<{ key: number; name: string; pct: number; error?: string }[]>([]);
   const [dragging, setDragging] = useState(false);
   const [lightbox, setLightbox] = useState<{ url: string; name: string; a?: Attachment; video?: boolean } | null>(null);
@@ -1492,11 +1496,12 @@ function CardDetail({
                         next: approvedNext(step, colLabel),
                       })}
                     </p>
+                    {/* opens a confirm, never withdraws by itself; small and apart from where Approve sits */}
                     <button
                       type="button"
-                      className="btn small"
+                      className="btn small kb-withdraw-btn"
                       disabled={busy}
-                      onClick={() => void run(() => api.approve(id, false))}
+                      onClick={() => setWithdrawFor(c.approved)}
                       title={t("move.withdrawTitle", { column: colLabel(step.from) })}
                     >
                       {t("move.withdraw")}
@@ -1514,8 +1519,8 @@ function CardDetail({
                     >
                       {approveLabel(step, colLabel, at?.inPlace)}
                     </button>
-                    {/* the same approval without the green-CI gate — only where the gate asks CI; no confirm:
-                        the approval is withdrawn in one click (Withdraw approval) and the agent is told to read CI first */}
+                    {/* the same approval without the green-CI gate — only where the gate asks CI; the approval
+                        can be withdrawn (Withdraw approval, after a confirm) and the agent is told to read CI first */}
                     {stepAsksCi && (
                       <button
                         type="button"
@@ -1562,6 +1567,21 @@ function CardDetail({
             await api.hold?.(id, !c.on_hold, also);
             setHolding(false);
             await reload();
+            onChanged();
+          }}
+        />
+      )}
+      {withdrawFor !== null && withdrawFor === c.approved && step && (
+        <WithdrawModal
+          id={id}
+          columnLabel={colLabel(step.from)}
+          onClose={() => setWithdrawFor(null)}
+          onConfirm={async () => {
+            await api.approve(id, false); // a refusal rejects into the modal, which shows it
+            setWithdrawFor(null);
+            // the withdrawal went through: a failed reload is the dialog's own error, shown there (the modal is gone)
+            const e = await reload();
+            if (e) setErr(errMsg(e));
             onChanged();
           }}
         />

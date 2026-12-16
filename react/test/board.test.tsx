@@ -1216,6 +1216,10 @@ describe("Board", () => {
     const w = screen.getByText("Withdraw approval");
     expect(w).toHaveAttribute("title", "Withdraw: the card goes back to Public: Human review");
     fireEvent.click(w);
+    // the button only asks; the confirm sends
+    const dlg = await screen.findByRole("dialog", { name: /Withdraw approval of #7/ });
+    expect(api.calls).not.toContain("approve 7 false");
+    fireEvent.click(within(dlg).getByRole("button", { name: "Withdraw approval" }));
     await waitFor(() => expect(api.calls).toContain("approve 7 false"));
     unmount();
     render(<Host api={api} view={{ card: 8, panel: null, archived: false }} />);
@@ -1229,6 +1233,127 @@ describe("Board", () => {
     );
     fireEvent.click(here);
     await waitFor(() => expect(api.calls).toContain("approve 8 true"));
+  });
+
+  // three stray withdrawals came from one unconfirmed click on the sticky bar
+  describe("Withdraw approval asks for a confirm", () => {
+    const approved = () => [
+      card({
+        id: 7,
+        column: "awaiting_merge",
+        title: "AM",
+        owner_session: "s1",
+        approved: "2026-11-09T10:00:00Z",
+        approved_by: "op@x",
+      }),
+    ];
+    const open = async () => {
+      const cards = approved();
+      const api = fakeApi(boardData(localV4, cards), cards);
+      render(<Host api={api} view={{ card: 7, panel: null, archived: false }} />);
+      const opener = await screen.findByText("Withdraw approval");
+      return { api, opener };
+    };
+    const withdraws = (api: { calls: string[] }) => api.calls.filter((c) => c === "approve 7 false");
+
+    it("a click, and a double click, only open the modal with the focus on Keep approval", async () => {
+      const { api, opener } = await open();
+      fireEvent.click(opener);
+      fireEvent.click(opener);
+      const dlg = await screen.findByRole("dialog", { name: /Withdraw approval of #7/ });
+      expect(dlg).toHaveTextContent("Public: Human review");
+      expect(within(dlg).getByRole("button", { name: "Keep approval" })).toHaveFocus();
+      expect(withdraws(api)).toHaveLength(0);
+    });
+
+    it("Keep approval, Esc and the backdrop close it without a call", async () => {
+      const { api, opener } = await open();
+      for (const close of [
+        (d: HTMLElement) => fireEvent.click(within(d).getByRole("button", { name: "Keep approval" })),
+        (d: HTMLElement) => fireEvent(d, new Event("cancel", { cancelable: true })),
+        (d: HTMLElement) => fireEvent.click(d),
+      ]) {
+        fireEvent.click(opener);
+        close(await screen.findByRole("dialog", { name: /Withdraw approval of #7/ }));
+        await waitFor(() => expect(screen.queryByRole("dialog", { name: /Withdraw approval of #7/ })).toBeNull());
+      }
+      expect(withdraws(api)).toHaveLength(0);
+    });
+
+    it("a failed reload after the withdrawal shows its error in the dialog", async () => {
+      const { api, opener } = await open();
+      let fail = false;
+      const load = api.card.bind(api);
+      api.card = (id) => (fail ? Promise.reject(new Error("reload boom")) : load(id));
+      fireEvent.click(opener);
+      const dlg = await screen.findByRole("dialog", { name: /Withdraw approval of #7/ });
+      fail = true;
+      fireEvent.click(within(dlg).getByRole("button", { name: "Withdraw approval" }));
+      expect(await screen.findByText("reload boom")).toBeInTheDocument();
+      expect(withdraws(api)).toHaveLength(1);
+      expect(screen.queryByRole("dialog", { name: /Withdraw approval of #7/ })).toBeNull();
+    });
+
+    const NAME = /Withdraw approval of #7/;
+
+    it("a click inside the box (its text) leaves the modal open and sends nothing", async () => {
+      const { api, opener } = await open();
+      fireEvent.click(opener);
+      const dlg = await screen.findByRole("dialog", { name: NAME });
+      fireEvent.click(within(dlg).getByText(/goes back to Public: Human review/));
+      fireEvent.click(within(dlg).getByRole("heading"));
+      expect(screen.getByRole("dialog", { name: NAME })).toBe(dlg);
+      expect(withdraws(api)).toHaveLength(0);
+    });
+
+    it("a backdrop click while the confirm is in flight does nothing", async () => {
+      const { api, opener } = await open();
+      let release: () => void = () => undefined;
+      const approve = api.approve.bind(api);
+      api.approve = (id, a, f) => new Promise((res) => (release = () => res(approve(id, a, f))));
+      fireEvent.click(opener);
+      const dlg = await screen.findByRole("dialog", { name: NAME });
+      fireEvent.click(within(dlg).getByRole("button", { name: "Withdraw approval" }));
+      await waitFor(() => expect(within(dlg).getByRole("button", { name: "Keep approval" })).toBeDisabled());
+      fireEvent.click(dlg);
+      expect(screen.getByRole("dialog", { name: NAME })).toBe(dlg);
+      release();
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: NAME })).toBeNull());
+    });
+
+    it.each([
+      ["approved again (a new stamp)", "2026-11-10T10:00:00Z"],
+      ["no longer approved", null],
+    ])("the modal is gone, with no call, once the card is %s", async (_what, stamp) => {
+      const cards = approved();
+      const api = fakeApi(boardData(localV4, cards), cards);
+      let rev = "c1";
+      api.cardRev = () => Promise.resolve(rev);
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        render(<Host api={api} view={{ card: 7, panel: null, archived: false }} />);
+        fireEvent.click(await screen.findByText("Withdraw approval"));
+        await screen.findByRole("dialog", { name: NAME });
+        cards[0] = { ...cards[0]!, approved: stamp, approved_by: stamp ? "op@x" : null };
+        rev = "c2"; // the card changed elsewhere
+        await vi.advanceTimersByTimeAsync(3100);
+        await vi.advanceTimersByTimeAsync(3100);
+        await waitFor(() => expect(screen.queryByRole("dialog", { name: NAME })).toBeNull());
+        expect(withdraws(api)).toHaveLength(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("the confirm sends exactly one withdrawal", async () => {
+      const { api, opener } = await open();
+      fireEvent.click(opener);
+      const dlg = await screen.findByRole("dialog", { name: /Withdraw approval of #7/ });
+      fireEvent.click(within(dlg).getByRole("button", { name: "Withdraw approval" }));
+      await waitFor(() => expect(withdraws(api)).toHaveLength(1));
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: /Withdraw approval of #7/ })).toBeNull());
+      expect(withdraws(api)).toHaveLength(1);
+    });
   });
 
   // the step's own transition asks CI (and is refused while it is not green) — the operator's free
