@@ -430,6 +430,8 @@ describe("comment dictation", () => {
     const bars = Array.from(button.querySelectorAll<HTMLElement>(".mic-bars > i"));
     expect(bars).toHaveLength(LEVEL_BARS);
     const bar = (i: number) => Number(bars[i]!.style.getPropertyValue("--ak-bar"));
+    // the bars' frame loop starts in an effect after the pill renders: wait until its first frame is pending
+    await waitFor(() => expect(frames.length).toBeGreaterThan(0));
     // silence: the bars rest
     run(100);
     expect(bar(3)).toBe(0);

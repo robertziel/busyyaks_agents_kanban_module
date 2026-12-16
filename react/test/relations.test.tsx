@@ -433,7 +433,8 @@ describe("the hold modal", () => {
       cancel.focus();
       fireEvent.click(cancel);
       await waitFor(() => expect(screen.queryByRole("dialog", { name: "Put #1 on hold" })).toBeNull());
-      expect(document.activeElement).toBe(opener);
+      // the modal hands the focus back in its effect cleanup, which React runs after the DOM is out: wait for it
+      await waitFor(() => expect(document.activeElement).toBe(opener));
     });
 
     it("after Esc", async () => {
@@ -441,7 +442,8 @@ describe("the hold modal", () => {
       within(modal).getByRole("button", { name: "Cancel" }).focus();
       fireEvent(modal, new Event("cancel", { cancelable: true }));
       await waitFor(() => expect(screen.queryByRole("dialog", { name: "Put #1 on hold" })).toBeNull());
-      expect(document.activeElement).toBe(opener);
+      // the modal hands the focus back in its effect cleanup, which React runs after the DOM is out: wait for it
+      await waitFor(() => expect(document.activeElement).toBe(opener));
     });
 
     it("after a confirmed hold", async () => {
@@ -450,7 +452,8 @@ describe("the hold modal", () => {
       go.focus();
       fireEvent.click(go);
       await waitFor(() => expect(screen.queryByRole("dialog", { name: "Put #1 on hold" })).toBeNull());
-      expect(document.activeElement).toBe(opener);
+      // the modal hands the focus back in its effect cleanup, which React runs after the DOM is out: wait for it
+      await waitFor(() => expect(document.activeElement).toBe(opener));
     });
   });
 

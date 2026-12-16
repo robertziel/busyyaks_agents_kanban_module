@@ -403,7 +403,8 @@ describe("CardLinkRow", () => {
       expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull(); // two controls: the box and Unassign
       act(() => answer("refused"));
       expect((await screen.findByRole("alert")).textContent).toBe("refused");
-      expect(document.activeElement).toBe(box);
+      // the caret returns in an effect that runs after the alert is painted: wait for it
+      await waitFor(() => expect(document.activeElement).toBe(box));
     });
 
     it("while it is open the row's detail popover stays shut", () => {

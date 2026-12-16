@@ -4015,6 +4015,19 @@
   font-size: 12.5px;
   color: var(--ak-ok);
 }
+.ak-root .kb-approve .kb-withdraw-btn {
+  justify-self: end;
+  font-size: 11.5px;
+  color: var(--ak-ink-dim);
+}
+.ak-root .kb-withdraw-box {
+  display: grid;
+  gap: 10px;
+  padding: 14px 18px;
+}
+.ak-root .kb-withdraw-body {
+  margin: 0;
+}
 .ak-root .kb-approve .muted {
   margin: 0;
   font-size: 11.5px;

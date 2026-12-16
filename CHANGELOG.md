@@ -12,6 +12,7 @@ All notable changes to busyyaks_agents_kanban_module are recorded here. The form
 
 ### Changed
 
+- "Withdraw approval" in the card dialog asks for a confirm: the button is small and apart from where Approve sits and only opens a modal (focus on "Keep approval"); its confirm sends the withdrawal. One click on it was the only sender of a withdrawal found for three unintended ones.
 - A card with cards waiting for it can be put on hold: the "finish or detach them first" refusal is gone. Agents still see nothing of a held card: its links, its id in a child's parent, blocked_by and activity lines are left out.
 
 ## [0.5.0] - 2026-12-14
