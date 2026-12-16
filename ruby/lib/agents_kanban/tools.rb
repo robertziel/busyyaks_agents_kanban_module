@@ -183,9 +183,11 @@ module AgentsKanban
       nc = cfg.no_create_for_agents
       create_desc += " Agents cannot create in #{nc.map(&l).join(' or ')}." if nc.any?
       create_desc += " The card is OWNED by your session from the start (assignee = author, owner = tmux_session): " \
-                     "give tmux_session, or use your registered agent name as author (your launch names it) — an " \
-                     "agent-made " \
-                     "card is never ownerless on its own project's board — except when your session already works as many " \
+                     "give tmux_session, or use your registered agent name as author (your launch names it). With neither " \
+                     "(a session the host did not launch, e.g. one the operator runs by hand: omit " \
+                     "tmux_session) the card is created " \
+                     "ownerless, you are only its created_by, and the board's lead dispatches it. Also ownerless when " \
+                     "your session already works as many " \
                      "cards as its type's max_cards allows (a worker: one): then it is created ownerless and the lead " \
                      "dispatches it, never claim it yourself; on ANOTHER project's board it is left unowned " \
                      "for that project's sessions (you are only created_by). No assignee field. A parent makes the card " \
@@ -639,7 +641,7 @@ module AgentsKanban
         no_assignee!(a)
         project!(a)
         id = @store.create(slug: a["project"], title: str!(a, "title"), by: str!(a, "author"), agent: true,
-                           owner_session: owner_session!(a),
+                           owner_session: owner_session!(a), unowned: unowned_why(a),
                            column: a["column"], notes: a["description"].to_s, labels: a["labels"] || [],
                            priority: a["priority"], due: a["due"], parent: a["parent"], metadata: a["metadata"])
         dump(row(@store.card(id)))
@@ -915,7 +917,9 @@ module AgentsKanban
       return s if live.include?(s)
 
       raise Invalid, "no tmux session #{s.inspect} is running (run `tmux display -p '#S'` inside your session); " \
-                     "live: #{live.first(20).join(', ')}"
+                     "live: #{live.first(20).join(', ')}. A session the host did not launch is not in this list: " \
+                     "kanban_create without tmux_session files the card ownerless (you are its created_by) for the " \
+                     "board's lead; the other session tools need a session the host launched"
     end
 
     def live_sessions!
@@ -939,16 +943,20 @@ module AgentsKanban
     end
 
     # The session a created card is owned by: tmux_session (verified live), else the open registration whose agent
-    # name (or session name) is the author. Neither → refused: an agent-made card is never ownerless.
+    # name (or session name) is the author. Neither (a session the host did not launch, e.g. one the operator runs by hand)
+    # → nil: the card is created ownerless, the author only its created_by, and the board's lead dispatches it.
     def owner_session!(a)
       return live_session!(a) unless a["tmux_session"].to_s.strip.empty?
 
-      reg = @store.session_for_author(a["author"])
-      return reg[:session] if reg
+      @store.session_for_author(a["author"])&.fetch(:session)
+    end
 
-      raise Denied, "a card an agent creates is owned by its session: pass tmux_session (tmux display -p '#S'), " \
-                    "or author as the agent name of a registered session (the one your launch gave you) — " \
-                    "#{a['author'].inspect} is neither"
+    # The create log's reason when the card is ownerless because the author is no launched session (else nil).
+    def unowned_why(a)
+      return nil unless a["tmux_session"].to_s.strip.empty? && @store.session_for_author(a["author"]).nil?
+
+      "#{a['author']} named no tmux_session and is no registered agent (a launched session: check your agent name) " \
+        "— the board's lead dispatches it"
     end
 
     # (parenthesised: in an endless def `x = a or raise` parses as `(x = a) or raise`, and the raise is lost)

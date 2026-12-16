@@ -302,12 +302,21 @@ class ToolsTest < Minitest::Test
     assert_match(/status "Review" \(1 task\) maps to type review but this board has no review column/, errors)
   end
 
-  # The session rules: an agent-made card is never ownerless; a session registers itself and adopts; the caps refuse.
+  # The session rules: an agent-made card is owned by its session, or ownerless when the host launched none;
+  # a session registers itself and adopts; the caps refuse.
   def test_create_is_owned_register_adopts_and_the_cap_refuses
-    # no session, no registered author → refused (nothing created)
-    msg = err("kanban_create", project: "g/r", title: "orphan", author: "someone")
-    assert_match(/owned by its session: pass tmux_session/, msg)
-    assert_equal 0, kb.cards.count
+    # no session, no registered author (a session the host did not launch) → created ownerless, the author only created_by
+    hand = ok("kanban_create", project: "g/r", title: "orphan", author: "someone")
+    assert_equal [nil, nil], hand.values_at("assignee", "owner_session")
+    assert_equal "someone", kb.card(hand["id"])[:created_by]
+    log = ok("kanban_card", id: hand["id"])["activity"].first["body"]
+    assert_includes log, "not owned: someone named no tmux_session and is no registered agent"
+    assert_includes log, "(a launched session: check your agent name)"
+    assert_equal 1, kb.cards.count
+    # a named tmux_session must still be live, and the refusal names the way forward
+    msg = err("kanban_create", project: "g/r", title: "ghost", author: "someone", tmux_session: "ghost")
+    assert_match(/no tmux session "ghost" is running.*kanban_create without tmux_session files the card ownerless/, msg)
+    assert_equal 1, kb.cards.count
     # orphaned work on the board (a reboot released it): doing / human_check cards with no owner
     a = kb.create(slug: "g/r", title: "A", by: "op", column: "doing")
     b = kb.create(slug: "g/r", title: "B", by: "op", column: "human_check")
