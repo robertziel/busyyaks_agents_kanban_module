@@ -280,6 +280,10 @@ export type Card = {
   // in an approval gate: why its Approve would not pass now ("PR #7: CI is still running") — waiting for CI, not for
   // the operator; null = approvable now (or no such gate)
   gate_hold?: string | null;
+  // the hold above is a run a stored approval can wait out — the client never reads gate_hold's words
+  gate_waits_ci?: boolean;
+  // the operator's STORED approval, "approve once CI is green": who stored it, when, the PR head it is pinned to
+  approve_when_green?: { by: string; at: string; head: string } | null;
   // the progress watch's last step: why the card waits for the operator ("no progress for 90 min (since 14:02)"); null =
   // it moves, or is not watched
   progress_stale?: string | null;

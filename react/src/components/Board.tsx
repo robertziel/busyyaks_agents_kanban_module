@@ -1502,6 +1502,11 @@ function CardItem({
               ⏳ {c.gate_hold.slice(0, 60)}
             </span>
           )}
+          {c.approve_when_green && (
+            <span className="kb-held kb-stored" title={t("card.storedTitle", { by: c.approve_when_green.by })}>
+              ✓ {t("card.stored")}
+            </span>
+          )}
           {c.progress_stale && (
             <span className="kb-stale" title={t("card.staleTitle", { why: c.progress_stale })}>
               ⌛ {c.progress_stale.slice(0, 60)}

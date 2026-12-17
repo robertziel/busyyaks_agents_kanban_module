@@ -179,6 +179,9 @@ export const pl: Translation<typeof en, "pl"> = {
   "approve.nextFinal": "jej agent scala ją i przenosi do {then}",
   "approve.nextThen": "jej agent kontynuuje i przenosi ją do {then}",
   "approve.next": "jej agent kontynuuje",
+  "approve.once": "✓ {name} po przejściu CI",
+  "approve.onceTitle":
+    "{title}. Jeśli CI jeszcze działa, zatwierdzenie zostaje zapisane i wykona się samo, gdy CI będzie zielone dla tego samego commita",
   "graph.unnamed": "(bez nazwy)",
   "graph.note": "← {name} · {n} z {total} kolumn",
   "graph.badge.waits": "czeka na Państwa",
@@ -331,6 +334,8 @@ export const pl: Translation<typeof en, "pl"> = {
   "card.acknowledged": "przyjęte do wiadomości",
   "card.acknowledgedTitle": "przyjęte do wiadomości przez {by}, {at}",
   "card.approved": "zatwierdzona",
+  "card.stored": "zatwierdzi po CI",
+  "card.storedTitle": "{by} zatwierdził(a) kartę: przejdzie, gdy CI będzie zielone — nie czeka na Ciebie",
   "card.ownerGoneTitle": "sesja właściciela {session} zniknęła — watchdog zwalnia kartę",
   "card.ownerTitle": "sesja właściciela {session}: komentarze są do niej wpisywane",
   "card.ownerGone": "zniknęła",

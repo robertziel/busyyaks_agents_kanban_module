@@ -81,7 +81,7 @@ class CiRequiredTest < Minitest::Test
 
   def test_v23_adds_the_column_and_a_rollback_to_v22_lacks_it
     s = AgentsKanban::Schema
-    assert_equal 23, s::VERSION
+    assert_operator s::VERSION, :>=, 23
     assert_includes t(:boards).columns, :ci_required
     p = "v23_#{Process.pid}_"
     tables = s.migrate!(db, prefix: p, to: 22)

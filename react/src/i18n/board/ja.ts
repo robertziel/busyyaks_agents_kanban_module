@@ -163,6 +163,9 @@ export const ja: Translation<typeof en, "ja"> = {
   "approve.nextFinal": "エージェントがマージして {then} へ移します",
   "approve.nextThen": "エージェントが作業を続け {then} へ移します",
   "approve.next": "エージェントが作業を続けます",
+  "approve.once": "✓ {name}(CI 成功後)",
+  "approve.onceTitle":
+    "{title}。CI が実行中の場合、承認は保存され、同じコミットで CI が成功した時点で自動的に実行されます",
   "graph.unnamed": "(名前なし)",
   "graph.note": "← {name} · {total} 列中 {n} 列",
   "graph.badge.waits": "対応待ち",
@@ -316,6 +319,8 @@ export const ja: Translation<typeof en, "ja"> = {
   "card.acknowledged": "確認済み",
   "card.acknowledgedTitle": "{by} が確認済み（{at}）",
   "card.approved": "承認済み",
+  "card.stored": "CI 成功後に承認",
+  "card.storedTitle": "{by} が CI 成功後に通すよう承認済み: あなたの対応待ちではありません",
   "card.ownerGoneTitle": "所有セッション {session} がありません — ウォッチドッグがカードを解放します",
   "card.ownerTitle": "所有セッション {session}: コメントはここに入力されます",
   "card.ownerGone": "消失",

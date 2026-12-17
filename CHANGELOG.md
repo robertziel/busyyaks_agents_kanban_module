@@ -8,6 +8,7 @@ All notable changes to busyyaks_agents_kanban_module are recorded here. The form
 
 ### Added
 
+- Approve once CI is green (Schema v24): at a gate that waits for green CI, an approval that finds CI still running is stored instead of refused (`Store#approve` / `#move` / `#comment` `when_green: true`, `Api` bodies `when_green`) and goes through by itself — approved by who stored it, same code as the button — on the first notifier pass that finds CI green at the pinned head. Card JSON `approve_when_green` {by, at, head} and `gate_waits_ci`; `unapprove` cancels it; a moved head, Force, a drag, archive or any other move clears it. React: the Approve button reads "Approve once CI passes" while CI runs, a stored approval shows who and when with a Cancel button, and a chip on the tile.
 - A card shows what it waits for and what waits for it: card JSON `waits_for` / `blocks` (the parent on every host, whatever `dependencies` says, and the cards a `blocked_external` reason names), a hold that takes the cards of its chain with it (`Store#hold(also:)`, `Api#hold` `also`, the card body's `chain`). React: two rows under a tile's title ("Waits for" / "Blocks", a chip per card; a chip's click brings that card into view, hovering rings the linked cards), a "Dependencies" section in the card dialog replacing the sidebar line, and a modal that holds or releases the card with the cards of its chain; `KanbanApi.hold?(id, onHold, also?)`.
 
 ### Changed

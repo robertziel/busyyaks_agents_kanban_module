@@ -175,6 +175,9 @@ export const es: Translation<typeof en, "es"> = {
   "approve.nextFinal": "su agente la fusiona y la mueve a {then}",
   "approve.nextThen": "su agente continúa y la mueve a {then}",
   "approve.next": "su agente continúa",
+  "approve.once": "✓ {name} cuando pase CI",
+  "approve.onceTitle":
+    "{title}. Si CI sigue en curso, la aprobación se guarda y se aplica sola cuando CI esté en verde para el mismo commit",
   "graph.unnamed": "(sin nombre)",
   "graph.note": "← {name} · {n} de {total} columnas",
   "graph.badge.waits": "le espera",
@@ -327,6 +330,8 @@ export const es: Translation<typeof en, "es"> = {
   "card.acknowledged": "enterado",
   "card.acknowledgedTitle": "dada por enterada por {by} el {at}",
   "card.approved": "aprobada",
+  "card.stored": "aprueba al pasar CI",
+  "card.storedTitle": "{by} la aprobó para que avance cuando CI esté en verde: no espera por ti",
   "card.ownerGoneTitle": "la sesión propietaria {session} ya no existe: el watchdog libera la tarjeta",
   "card.ownerTitle": "sesión propietaria {session}: los comentarios se escriben en ella",
   "card.ownerGone": "desaparecida",

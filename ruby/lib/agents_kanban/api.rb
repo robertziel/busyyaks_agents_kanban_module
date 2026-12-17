@@ -254,7 +254,8 @@ module AgentsKanban
     def move(id, b, by:)
       c = card!(id) or return not_found("no card #{id}")
       refusing do
-        moved = @store.move(c[:id], column: b["column"], transition: b["transition"], position: b["position"], by: by)
+        moved = @store.move(c[:id], column: b["column"], transition: b["transition"], position: b["position"], by: by,
+                                    when_green: when_green!(b))
         delivered = moved[:column] == c[:column] ? nil : @store.delivery(c, by)
         counts = @store.counts(moved[:project_slug])[moved[:project_slug]]
         [200, { card: @store.card_json(moved, description: true), counts: counts, delivered: delivered }]
@@ -320,6 +321,14 @@ module AgentsKanban
       end
     end
 
+    # when_green: true | false | absent — "approve once CI is green" (Store#approve); anything else is 422.
+    def when_green!(b)
+      v = b["when_green"]
+      raise Invalid, "when_green must be true or false (got #{v.inspect})" unless [nil, true, false].include?(v)
+
+      v == true
+    end
+
     # The operator approves (approved: true, the default) or withdraws (false). force: true = the Force button: approve
     # without the green-CI gate (Store#approve); only with approved true.
     def approve(id, b, by:)
@@ -330,7 +339,11 @@ module AgentsKanban
         raise Invalid, "force must be true or false (got #{force.inspect})" unless [nil, true, false].include?(force)
         raise Invalid, "force: true approves; it cannot withdraw (approved: false)" if force && !on
 
-        on ? @store.approve(c[:id], by: by, force: force == true) : @store.unapprove(c[:id], by: by)
+        green = when_green!(b)
+        raise Invalid, "when_green: true approves; it cannot withdraw (approved: false)" if green && !on
+        raise Invalid, "when_green: true waits for CI and force: true skips it — choose one" if green && force
+
+        on ? @store.approve(c[:id], by: by, force: force == true, when_green: green) : @store.unapprove(c[:id], by: by)
         [200, card_body(@store.card(c[:id]))]
       end
     end
@@ -465,7 +478,7 @@ module AgentsKanban
       c = card!(id) or return not_found("no card #{id}")
       refusing do
         @store.comment(c[:id], body: b["body"], author: by, operator: true, transition: b["transition"],
-                               column: b["column"])
+                               column: b["column"], when_green: when_green!(b))
         moved = @store.card(c[:id])
         body = card_body(moved).merge(delivered: @store.delivery(c, by))
         body[:counts] = @store.counts(moved[:project_slug])[moved[:project_slug]] if moved[:column] != c[:column]
@@ -769,7 +782,11 @@ module AgentsKanban
         blocked_first_line: c[:blocked_at] ? first_line(c[:blocked_reason]) : nil,
         # what the agent says to check, in a gate
         handoff_first_line: b.gate?(c[:column]) && c[:handoff_at] ? first_line(c[:qa_notes]) : nil,
-        gate_hold: c[:gate_hold],
+        gate_hold: c[:gate_hold], gate_waits_ci: c[:gate_waits_ci],
+        # the operator's stored approval {by, at, head} | nil
+        approve_when_green: c[:approve_when_green_at] && { by: c[:approve_when_green_by],
+                                                           at: Store.iso(c[:approve_when_green_at]),
+                                                           head: c[:approve_when_green_head], },
         # the progress watch's reason (no progress for N min), when that is why it waits
         progress_stale: c[:progress_stale],
         # no worker on it ({since, stale} | nil); stale = why it now waits for the operator

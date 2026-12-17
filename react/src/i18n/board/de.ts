@@ -167,6 +167,9 @@ export const de: Translation<typeof en, "de"> = {
   "approve.nextFinal": "ihr Agent mergt und verschiebt sie nach {then}",
   "approve.nextThen": "ihr Agent macht weiter und verschiebt sie nach {then}",
   "approve.next": "ihr Agent macht weiter",
+  "approve.once": "✓ {name}, sobald CI grün ist",
+  "approve.onceTitle":
+    "{title}. Läuft CI noch, wird die Freigabe gemerkt und geht von selbst durch, sobald CI für denselben Commit grün ist",
   "graph.unnamed": "(ohne Namen)",
   "graph.note": "← {name} · {n} von {total} Spalten",
   "graph.badge.waits": "wartet auf Sie",
@@ -319,6 +322,8 @@ export const de: Translation<typeof en, "de"> = {
   "card.acknowledged": "zur Kenntnis genommen",
   "card.acknowledgedTitle": "zur Kenntnis genommen von {by} am {at}",
   "card.approved": "freigegeben",
+  "card.stored": "gibt frei, sobald CI grün",
+  "card.storedTitle": "{by} hat freigegeben, sobald CI grün ist: wartet nicht auf dich",
   "card.ownerGoneTitle": "Besitzer-Sitzung {session} ist weg — der Watchdog gibt die Karte frei",
   "card.ownerTitle": "Besitzer-Sitzung {session}: Kommentare werden in sie getippt",
   "card.ownerGone": "weg",

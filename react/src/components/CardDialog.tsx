@@ -71,6 +71,7 @@ import {
   forceTitle,
   operatorMoves,
   stepAt,
+  whenGreen,
 } from "../lib/workflow";
 import { Select } from "./Select";
 import { Dependencies } from "./CardRelations";
@@ -456,7 +457,9 @@ function CardDetail({
   // move: a comment action — the comment posted and the card moved along that transition in one request
   const sendComment = (body: string, clear: boolean, move?: { transition: string; column: string }) =>
     run(async () => {
-      const r = move ? await api.comment(id, body, move) : await api.comment(id, body);
+      const r = move
+        ? await api.comment(id, body, { ...move, when_green: whenGreen(step, stepAsksCi, move.transition) })
+        : await api.comment(id, body);
       setDelivered(r.delivered ?? null);
       if (clear) setComment("");
     });
@@ -473,6 +476,9 @@ function CardDetail({
   const step = at?.step ?? null;
   // does this step's gate wait for green CI? The board's own choice per gate column (rules.green_ci)
   const stepAsksCi = !!step && shape.rules.green_ci.includes(step.from);
+  // the hold is a CI run an approval can wait out (the server says so: gate_waits_ci) / an approval is stored
+  const once = stepAsksCi && !!c.gate_waits_ci;
+  const stored = c.approve_when_green ?? null;
   const transitionMoves = operatorMoves(
     c.transitions ?? [],
     gates.approvals.find((a) => a.from === c.column) ?? null,
@@ -487,7 +493,7 @@ function CardDetail({
   const moveTo = (v: string) => {
     if (v === c.column) return;
     const m = transitionMoves.find((x) => x.value === v);
-    if (m) void run(() => api.move(id, m.move));
+    if (m) void run(() => api.move(id, { ...m.move, when_green: whenGreen(step, stepAsksCi, m.move.transition) }));
   };
   const colorOf = new Map(board.labels.map((l) => [l.name, l.color]));
   const ds = dueState(c.due, c.due_done, nowMs);
@@ -1510,15 +1516,37 @@ function CardDetail({
                 ) : (
                   // no Force (no green-CI gate): `display: contents` — the Approve button is the block's own grid item as before
                   <div className={stepAsksCi ? "kb-approve-row" : "kb-approve-solo"}>
-                    <button
-                      type="button"
-                      className="btn kb-approve-btn"
-                      disabled={busy}
-                      onClick={() => void run(() => api.approve(id, true))}
-                      title={approveTitle(step, colLabel, at?.inPlace)}
-                    >
-                      {approveLabel(step, colLabel, at?.inPlace)}
-                    </button>
+                    {stored ? (
+                      <div className="kb-approve-stored">
+                        <p className="kb-approved-now">
+                          {tx("move.storedBy", { who: <b>{stored.by}</b>, at: isoAt(stored.at) })}
+                          <br />
+                          {t("move.storedWaits")}
+                        </p>
+                        {c.gate_hold && <p className="muted">{c.gate_hold}</p>}
+                        <button
+                          type="button"
+                          className="btn small kb-stored-cancel"
+                          disabled={busy}
+                          onClick={() => void run(() => api.approve(id, false))}
+                          title={t("move.storedCancelTitle", { column: colLabel(step.from) })}
+                        >
+                          {t("move.storedCancel")}
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn kb-approve-btn"
+                        disabled={busy}
+                        // the view can be a minute old: at a gate that asks CI the click always asks to be stored — the
+                        // server answers a green CI with the approval itself, so no refusal for a running CI reaches here
+                        onClick={() => void run(() => api.approve(id, true, false, whenGreen(step, stepAsksCi)))}
+                        title={approveTitle(step, colLabel, at?.inPlace, once)}
+                      >
+                        {approveLabel(step, colLabel, at?.inPlace, once)}
+                      </button>
+                    )}
                     {/* the same approval without the green-CI gate — only where the gate asks CI; the approval
                         can be withdrawn (Withdraw approval, after a confirm) and the agent is told to read CI first */}
                     {stepAsksCi && (
