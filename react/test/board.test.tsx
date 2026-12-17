@@ -76,16 +76,19 @@ function fakeApi(data: BoardData, cards: Card[]): KanbanApi & { calls: string[] 
     cardRev: (id) => note(`cardRev ${id}`, "c1"),
     createCard: (slug, body) => note(`createCard ${slug} ${body.column} ${body.title}`, cardData(1)),
     move: (id, body) =>
-      note(`move ${id} ${body.column}${body.transition ? ` via ${body.transition}` : ""}`, {
-        card: cards[0]!,
-        counts: {},
-        delivered: null,
-      }),
+      note(
+        `move ${id} ${body.column}${body.transition ? ` via ${body.transition}` : ""}${body.when_green ? " when_green" : ""}`,
+        {
+          card: cards[0]!,
+          counts: {},
+          delivered: null,
+        },
+      ),
     update: (id) => note(`update ${id}`, cardData(id)),
     assign: (id, a) => note(`assign ${id} ${a}`, cardData(id)),
     archive: (id, a) => note(`archive ${id} ${a}`, cardData(id)),
     setOwner: (id, s) => note(`setOwner ${id} ${s}`, cardData(id)),
-    approve: (id, a, f) => note(`approve ${id} ${a}${f ? " force" : ""}`, cardData(id)),
+    approve: (id, a, f, w) => note(`approve ${id} ${a}${f ? " force" : ""}${w ? " when_green" : ""}`, cardData(id)),
     dialogAnswer: (id, k) => note(`dialogAnswer ${id} ${k}`, cardData(id)),
     comment: (id, body, move) =>
       note(`comment ${id} ${body}${move ? ` & ${move.transition} → ${move.column}` : ""}`, {
@@ -1196,6 +1199,88 @@ describe("Board", () => {
     await screen.findByText("✓ Approve → Local: Merged");
     expect(screen.queryByRole("button", { name: "Force skip CI" })).toBeNull();
     expect(screen.getByText("✓ Approve → Local: Merged").parentElement).toHaveClass("kb-approve-solo");
+  });
+
+  // Approve at a gate that asks CI always asks to be stored (the view can be a minute old)
+  it("Approve once CI passes: the label follows gate_waits_ci, the click always sends when_green, a stored approval cancels", async () => {
+    const cards = [
+      card({ id: 5, column: "local_human_review", title: "HC", owner_session: "s1" }),
+      card({
+        id: 6,
+        column: "local_human_review",
+        title: "RUN",
+        owner_session: "s1",
+        gate_hold: "PR #7: CI is still running",
+        gate_waits_ci: true,
+      }),
+      card({
+        id: 7,
+        column: "local_human_review",
+        title: "STORED",
+        owner_session: "s1",
+        gate_hold: "PR #7: CI is still running",
+        gate_waits_ci: true,
+        approve_when_green: { by: "op@x", at: "2026-11-09T10:00:00Z", head: "a1a1a1a1a1" },
+      }),
+    ];
+    const api = fakeApi(boardData(withGreenCi(localV4), cards), cards);
+    let r = render(<Host api={api} view={{ card: 5, panel: null, archived: false }} />);
+    fireEvent.click(await screen.findByText("✓ Approve → Local: Merged"));
+    await waitFor(() => expect(api.calls).toContain("approve 5 true when_green"));
+    r.unmount();
+    r = render(<Host api={api} view={{ card: 6, panel: null, archived: false }} />);
+    fireEvent.click(await screen.findByText("✓ Approve once CI passes"));
+    await waitFor(() => expect(api.calls).toContain("approve 6 true when_green"));
+    r.unmount();
+    r = render(<Host api={api} view={{ card: 7, panel: null, archived: false }} />);
+    await screen.findByText(/Approved by/);
+    expect(screen.getByText(/goes through once CI passes/)).toBeInTheDocument();
+    expect(screen.queryByText("✓ Approve once CI passes")).toBeNull();
+    expect(screen.getByRole("button", { name: "Force skip CI" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel approval" }));
+    await waitFor(() => expect(api.calls).toContain("approve 7 false"));
+    r.unmount();
+    // no gate asks CI: no flag, the normal label
+    render(<Host api={fakeApi(boardData(localV4, cards), cards)} view={{ card: 6, panel: null, archived: false }} />);
+    await screen.findByText("✓ Approve → Local: Merged");
+  });
+
+  // nothing would carry the card on after CI without an owner session: the hint stays while the approval is stored
+  it("a stored approval on a card with no owner session keeps the nobody-is-pinged hint", async () => {
+    const cards = [
+      card({
+        id: 7,
+        column: "local_human_review",
+        title: "STORED",
+        gate_hold: "PR #7: CI is still running",
+        approve_when_green: { by: "op@x", at: "2026-11-09T10:00:00Z", head: "a1a1a1a1a1" },
+      }),
+    ];
+    render(
+      <Host
+        api={fakeApi(boardData(withGreenCi(localV4), cards), cards)}
+        view={{ card: 7, panel: null, archived: false }}
+      />,
+    );
+    await screen.findByText(/Approved by/);
+    expect(screen.getByText(/nobody will be pinged/i)).toBeInTheDocument();
+  });
+
+  it("a stored approval has its own chip on the tile", async () => {
+    const cards = [
+      card({
+        id: 7,
+        column: "local_human_review",
+        title: "STORED",
+        owner_session: "s1",
+        gate_hold: "PR #7: CI is still running",
+        approve_when_green: { by: "op@x", at: "2026-11-09T10:00:00Z", head: "a1a1a1a1a1" },
+      }),
+    ];
+    render(<Host api={fakeApi(boardData(withGreenCi(localV4), cards), cards)} />);
+    const chip = await screen.findByText("✓ approves once CI passes");
+    expect(chip).toHaveClass("kb-stored");
+    expect(chip.getAttribute("title")).toBe("op@x approved it to go through once CI is green: not waiting for you");
   });
 
   it("an approved card in Awaiting merge shows who approved and withdraws; one dragged in without approval is approved in place", async () => {

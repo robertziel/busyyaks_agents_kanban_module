@@ -23,7 +23,9 @@ module AgentsKanban
   #       approval step leaves from has its step's checks asked again (Store#approval_prefetch_pass), so the host keeps a
   #       fresh answer and Approve never waits for a CI read; a card the port cannot answer is logged;
   #       The same pass is the gate watch (card #248): a gate card whose CI turned red pings its owner once; one whose
-  #       hold cleared logs "ready for your approval" once;
+  #       hold cleared logs "ready for your approval" once. A card holding the operator's STORED approval
+  #       ("approve once CI is green") is approved by the same pass the first time its answer is green at the pinned head
+  #       (logged "went through"), or loses the mark when the head moved / the approval is refused ("cancelled");
   #   3c'. the rebase watch (card #497): a card approved with needs rebase (its PR conflicted with its base) has its
   #       step's checks asked again; green with no conflict clears the mark (Store#rebase_watch_pass);
   #   3d. the PR watch (the ci: port's optional closed_prs): every PR assigned to a live card stays watched; one closed
@@ -190,7 +192,8 @@ module AgentsKanban
       recovered.each { |id| @log.puts("approval prefetch: card #{id} answered again") }
       pass.each do |id, _, event|
         said = { red: "CI failed, owner pinged", red_nobody: "CI failed, no owner session to ping",
-ready: "ready for approval", }
+                 ready: "ready for approval", went_through: "stored approval went through on green CI",
+                 cancelled: "stored approval cancelled (see its activity)", }
         @log.puts("gate watch: card #{id} #{said.fetch(event)}") if event
       end
       @prefetch_failed = failed

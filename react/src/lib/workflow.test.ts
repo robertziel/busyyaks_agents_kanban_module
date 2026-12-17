@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ApprovalStep } from "../types";
-import { approveLabel, approveTitle, commentActions, operatorMoves, stepAt } from "./workflow";
+import { approveLabel, approveTitle, commentActions, operatorMoves, stepAt, whenGreen } from "./workflow";
 
 const label = (k: string) =>
   ({ review: "Human review", merged: "Merged", await: "Awaiting merge", done: "Done" })[k] ?? k;
@@ -91,5 +91,27 @@ describe("the approve button", () => {
     expect(approveTitle(last, label, true)).toBe(
       "Approve for merge: the card stays in Awaiting merge; the owner agent is pinged to merge it and move the card to Done",
     );
+  });
+});
+
+// the button reads "Approve once CI passes" while the hold is a run to wait out, and every explicit approval
+// at a gate that asks CI sends when_green (the view can be a minute old)
+describe("approve once CI passes", () => {
+  it("relabels the button and explains the wait", () => {
+    expect(approveLabel(step, label, false, true)).toBe("✓ Approve once CI passes");
+    expect(approveLabel(last, label, true, true)).toBe("✓ Approve once CI passes");
+    expect(approveLabel(step, label, false, false)).toBe("✓ Approve → Merged");
+    expect(approveTitle(step, label, false, true)).toContain(
+      "goes through by itself once CI is green on the same commit",
+    );
+    expect(approveTitle(step, label, false, false)).not.toContain("by itself");
+  });
+  it("asks to be stored for the Approve button and the step's own transition only, at a gate that asks CI", () => {
+    expect(whenGreen(step, true)).toBe(true);
+    expect(whenGreen(step, true, "Approve")).toBe(true);
+    expect(whenGreen(step, true, "approve")).toBe(true);
+    expect(whenGreen(step, true, "Move")).toBeUndefined(); // the catch-all edge is a drag: it approves at once
+    expect(whenGreen(step, false, "Approve")).toBeUndefined(); // a gate that asks no CI: nothing to wait for
+    expect(whenGreen(null, true)).toBeUndefined();
   });
 });

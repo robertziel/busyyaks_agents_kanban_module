@@ -4010,6 +4010,26 @@
   outline: 3px solid rgba(var(--ak-accent-rgb), 0.5);
   outline-offset: 2px;
 }
+/* a stored approval takes the Approve button's place: its line, the hold beneath, Cancel — beside Force */
+.ak-root .kb-approve-stored {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 0;
+  min-width: 0;
+  justify-items: start;
+  overflow-wrap: anywhere;
+}
+/* a stored approval spans the row (its two lines stay readable), Force beneath it at its own height; the Cancel button is
+   as tall as Force (a touch target) */
+.ak-root .kb-approve-row:has(> .kb-approve-stored) {
+  flex-direction: column;
+}
+.ak-root .kb-approve-row:has(> .kb-approve-stored) .kb-force-btn {
+  align-self: stretch;
+}
+.ak-root .kb-stored-cancel {
+  min-height: 36px;
+}
 .ak-root .kb-approved-now {
   margin: 0;
   font-size: 12.5px;
@@ -4239,6 +4259,10 @@
 .ak-root .kb-held.kb-workerless {
   color: var(--ak-ink-dim);
   background: color-mix(in srgb, var(--ak-ink-dim) 14%, transparent);
+}
+.ak-root .kb-held.kb-stored {
+  color: var(--ak-ok);
+  background: rgba(var(--ak-ok-rgb), 0.14);
 }
 .ak-root .kb-held.kb-carried {
   color: var(--ak-ok);

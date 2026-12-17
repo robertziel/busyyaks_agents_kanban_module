@@ -33,6 +33,13 @@ module AgentsKanban
     # The answers that need the owner to act (gate watch: one ping per completion, finished_at = its time): a failed CI,
     # and one the host calls stuck — pending longer than it allows (finished_at = when it became stuck).
     RED = %w[failure stuck].freeze
+    # a STORED APPROVAL ("approve once CI is green", Store#approve when_green:) is these three columns, all or none
+    STORED_NONE = { approve_when_green_at: nil, approve_when_green_by: nil, approve_when_green_head: nil }.freeze
+    # CI states a stored approval can wait out (never a failure, nochecks or a host's refusal) → their words in a hold
+    WAITS_CI = { "pending" => "CI is still running", "unpolled" => "CI not read yet",
+                 "stuck" => "CI is stuck (pending longer than the host allows)", }.freeze
+    # an answer a stored approval waits on: the answer + the head the approval is pinned to
+    Waiting = Struct.new(:pr, :head)
     MAX_TITLE = 200
     MAX_LABELS = 12
     MAX_LABEL = 40
@@ -322,6 +329,7 @@ module AgentsKanban
         place(c, col, nil)
         cards.where(id: c[:id]).update(split_from: c[:column], approved_at: nil, approved_by: nil, gate_head: nil,
                                        gate_state: nil)
+        stored_ended(c, "the card was split", by)
         log(c[:id], "split", "#{b.label(c[:column])} → #{b.label(col)}: split into sub-board #{slug} (branch #{branch})", by)
         st
       end
@@ -580,7 +588,7 @@ module AgentsKanban
       end
       all = decorate(picked.map { |c| hydrate(c, boards[c[:project_slug]]) }, boards)
       external, rest = all.partition { |c| external?(c) }
-      held, rest = rest.partition { |c| c[:gate_hold] && !flagged?(c) }
+      held, rest = rest.partition { |c| (c[:gate_hold] || stored?(c)) && !flagged?(c) }
       approved, rest = rest.partition { |c| carried_on?(c, boards[c[:project_slug]], c[:gate_hold]) }
       # precedence: question > external > CI held > carried_on > acknowledged (what still waits keeps `waiting`)
       acknowledged, rest = rest.partition { |c| acknowledged?(c, boards[c[:project_slug]]) && !c[:waiting] }
@@ -625,7 +633,8 @@ module AgentsKanban
     # A card the progress watch escalated to its last step (progress_stale) waits for the operator too.
     def waits_for_operator?(c, b, hold)
       needs_operator?(c) ||
-        (!external?(c) && hold.nil? && !carried_on?(c, b, hold) && b.waiting.include?(c[:column]) && !acknowledged?(c, b)) ||
+        (!external?(c) && hold.nil? && !stored?(c) && !carried_on?(c, b, hold) && b.waiting.include?(c[:column]) &&
+         !acknowledged?(c, b)) ||
         !progress_stale(c, b).nil? || !worker_stale(c, b).nil?
     end
 
@@ -734,6 +743,12 @@ module AgentsKanban
             asked: iso(c[:asked_at]), asked_by: c[:asked_by], dialog: c[:dialog],
             needs_operator: !c[:asked_at].nil?,
             gate_hold: c[:gate_hold], # waiting for CI, not for the operator (gate_hold; decorated cards only)
+            # the hold is a run a stored approval waits out (decorated cards only; the client never reads gate_hold's words)
+            gate_waits_ci: c[:gate_waits_ci],
+            # the operator's STORED approval, "approve once CI is green": {by, at, head} | nil
+            approve_when_green: c[:approve_when_green_at] && { by: c[:approve_when_green_by],
+                                                               at: iso(c[:approve_when_green_at]),
+                                                               head: c[:approve_when_green_head], },
             # the progress watch's last step: why the card waits for the operator (decorated cards only)
             progress_stale: c[:progress_stale],
             # no worker on it (card 612: a lead is never an assignee): {since, stale} | nil (decorated cards only)
@@ -1225,9 +1240,14 @@ module AgentsKanban
     # `withdraw:` = Store#unapprove's move back to the step's gate: the operator's undo needs no edge in the workflow.
     # `force:` = Store#approve(force: true), the operator's Force button: the explicit approval WITHOUT the green-CI
     # gate (every other check stays); its activity line says "(forced: CI not asked)".
+    # `when_green:` (the operator's choice, never implied): an approval that finds CI still running is STORED
+    # instead of refused — it goes through by itself once CI is green (store_approval!). `through:` is the notifier's
+    # pass carrying a stored approval out ({at:, pr:}: the mark it read and the green answer): the same move as the
+    # button's, approved by who stored it, refused if the mark is gone by the time it writes.
     def move(id, column: nil, by:, position: nil, agent: false, handoff: false, transition: nil, approval: false,
-             withdraw: false, force: false)
+             withdraw: false, force: false, when_green: false, through: nil)
       raise Denied, "only the operator forces an approval" if force && agent
+      stored_choice!(when_green, force, agent)
 
       c = card!(id)
       named = !transition.to_s.strip.empty?
@@ -1255,11 +1275,20 @@ module AgentsKanban
 
       checked = step && c[:column] != column && !force &&
                 (approval || (named && transition.to_s.strip.casecmp?(step.name)))
-      green = checked ? green_ci!(c, b, step) : nil
+      green = through ? through[:pr] : (green_ci!(c, b, step, wait_out: when_green) if checked)
+      return store_approval!(c, b, green, by) if green.is_a?(Waiting)
+
       rebase = green && rebase_of!(c, green)
       pr_note = !agent && c[:column] != column ? drag_pr_note(b, c, column) : nil
       rounds = c[:column] != column ? review_rounds_after(b, c, column, agent) : nil
+      gone = false
       @db.transaction do
+        # the stored approval this move carries out is still there (a cancel or a move since the read wins)
+        if through && !stored_current?(c[:id], through)
+          gone = true
+          next
+        end
+
         place(c, column, pos)
         if c[:column] != column
           log(c[:id], "move", "#{b.label(c[:column])} → #{b.label(column)}#{' (approval withdrawn)' if withdraw}#{pr_note}",
@@ -1268,6 +1297,7 @@ module AgentsKanban
           # the gate's head / last view belong to the handoff that brought the card in: any other move ends them (a
           # drag into another gate starts with nothing recorded — its hold is read live)
           cards.where(id: c[:id]).update(gate_head: nil, gate_state: nil) if !handoff && (c[:gate_head] || c[:gate_state])
+          stored_ended(c, "the card moved #{b.label(c[:column])} → #{b.label(column)}", by) unless through
           # an open needs-rebase mark belongs to the column the approval put the card in: any move out of it ends it
           close_rebase(c, "the card moved #{b.label(c[:column])} → #{b.label(column)}", by) if c[:needs_rebase]
           if step
@@ -1278,6 +1308,7 @@ module AgentsKanban
             unasked = b.green_ci_step?(step) && !checked
             how = force ? "forced" : "dragged"
             note += " (#{how}: CI not asked)" if unasked
+            note += through_note(through) if through
             log(c[:id], "approve", note, by)
             rebase_mark!(c, green, rebase, by) if rebase
             # the ping says it too: the owner carries on from it (a final step merges) and must read CI itself
@@ -1297,6 +1328,8 @@ module AgentsKanban
           sub_board_check!(c[:project_slug])
         end
       end
+      return nil if gone
+
       adopt_ownerless(only: c[:id]) if c[:column] != column && !agent
       card(id)
     end
@@ -1308,7 +1341,9 @@ module AgentsKanban
       by = who!(by)
       @db.transaction do
         if archived
-          cards.where(id: c[:id]).update(archived_at: @clock.call, updated_at: @clock.call, ack_at: nil, ack_by: nil)
+          cards.where(id: c[:id]).update(archived_at: @clock.call, updated_at: @clock.call, ack_at: nil, ack_by: nil,
+                                         **STORED_NONE)
+          stored_ended(c, "the card was archived", by)
           renumber_column(c[:project_slug], c[:column])
         else
           at_end = live(c[:project_slug]).where(column: c[:column]).count
@@ -1507,9 +1542,10 @@ module AgentsKanban
     # transition: (the operator's only) the name of a COMMENT ACTION out of the card's column (a workflow edge
     # with comment: true; column: picks its target when the name has several): the comment is posted and the card moves
     # along it, in ONE transaction — a refused move (any rule Store#move asks) posts nothing.
-    def comment(id, body:, author:, operator: false, transition: nil, column: nil)
-      return comment_and_move(id, body: body, author: author, transition: transition, column: column) \
-        unless transition.to_s.strip.empty? && column.to_s.strip.empty?
+    def comment(id, body:, author:, operator: false, transition: nil, column: nil, when_green: false)
+      return comment_and_move(id, body: body, author: author, transition: transition, column: column,
+                                  when_green: when_green) unless transition.to_s.strip.empty? && column.to_s.strip.empty?
+      raise Invalid, "when_green: true belongs to a comment action (transition)" if when_green
 
       c = card!(id)
       raise Invalid, "body is required" if body.to_s.strip.empty?
@@ -1546,7 +1582,7 @@ module AgentsKanban
       end
     end
 
-    def comment_and_move(id, body:, author:, transition:, column:)
+    def comment_and_move(id, body:, author:, transition:, column:, when_green: false)
       raise Invalid, "a comment action needs its transition's name" if transition.to_s.strip.empty?
 
       c = card!(id)
@@ -1566,7 +1602,7 @@ module AgentsKanban
       cid = nil
       @db.transaction do
         cid = comment(c[:id], body: body, author: author, operator: true)
-        move(c[:id], transition: e.name, column: e.to, by: author)
+        move(c[:id], transition: e.name, column: e.to, by: author, when_green: when_green)
       rescue Invalid => err # Denied is an Invalid
         refusal = err
         raise Sequel::Rollback
@@ -1775,10 +1811,22 @@ module AgentsKanban
         links = [pr && "PR #{pr}", ci && "CI #{ci}", ui_change ? "UI change, screenshots attached" : nil].compact
         log(c[:id], "comment", "**Handed to #{b.label(target)}**#{links.any? ? " · #{links.join(' · ')}" : ''}\n\n#{qa}", by)
         unresolved_label!(c, by, unresolved) if exhausted && unresolved.positive?
+        pinned_elsewhere!(c, green, by)
       end
       moved = move(id, column: target, by: by, agent: true, handoff: true)
       tell_lead(c, "handoff", by, "was handed off to #{b.label(target)}#{pr ? " (PR #{pr})" : ''}")
       moved
+    end
+
+    # A handoff in place that pins ANOTHER head ends a stored approval (it was asked for the head the reviewer
+    # saw, not this one); the same head keeps it.
+    def pinned_elsewhere!(c, green, by)
+      head = green.is_a?(Hash) ? green[:head] : nil
+      return unless stored?(c) && head && head != c[:approve_when_green_head]
+
+      cards.where(id: c[:id]).update(**STORED_NONE)
+      stored_ended(c, "the card was handed off again at #{short_heads(head)}, not #{short_heads(c[:approve_when_green_head])}",
+                   by)
     end
 
     # The gate's last view as the handoff leaves it: "ready" on green, the hold while CI still runs (the watch
@@ -1816,7 +1864,10 @@ module AgentsKanban
     # requires_green_ci — CI and the PR's state at the handoff's head are not asked); every other refusal stays.
     # Operator only: no MCP
     # tool approves, and Store#move refuses force with agent: true.
-    def approve(id, by:, force: false)
+    # `when_green: true`: CI still running → the approval is stored and goes through once CI is green
+    # (Store#move); the Approve button, the step's own transition and the comment action all take it.
+    def approve(id, by:, force: false, when_green: false)
+      stored_choice!(when_green, force, false)
       c = card!(id)
       b = board_of(c[:project_slug])
       raise Invalid, "this board has no approval step (no gate with a single forward operator exit)" if b.approvals.empty?
@@ -1831,31 +1882,132 @@ module AgentsKanban
         raise Invalid, "force: true needs a gate that waits for green CI — #{b.label((step || into).from)} has no " \
                        "requires_green_ci in the workflow, its Approve asks no CI: approve without force"
       end
-      return move(id, column: step.to, by: by, approval: true, force: force) if step
+      return move(id, column: step.to, by: by, approval: true, force: force, when_green: when_green) if step
 
-      approve_in_place(c, b, into, by, force: force)
+      approve_in_place(c, b, into, by, force: force, when_green: when_green)
     end
 
     # A card sitting UNAPPROVED in a gate an approval step leads into (the operator dragged it there from anywhere but
     # the step's gate — a plain move): agents never leave a gate unapproved, so the operator approves it where it sits.
     # The same question as the step's Approve (green CI), the same approval, activity line and ping; no move.
-    def approve_in_place(c, b, step, by, force: false)
+    def approve_in_place(c, b, step, by, force: false, when_green: false, through: nil)
       raise Invalid, "card ##{c[:id]} is archived" if c[:archived_at]
       if c[:approved_at]
         raise Invalid, "card ##{c[:id]} is already approved (by #{c[:approved_by]}) in #{b.label(c[:column])}"
       end
 
       by = who!(by)
-      green = force ? nil : green_ci!(c, b, step)
+      green = through ? through[:pr] : (green_ci!(c, b, step, wait_out: when_green) unless force)
+      return store_approval!(c, b, green, by) if green.is_a?(Waiting)
+
       rebase = green && rebase_of!(c, green)
       unasked = force && b.green_ci_step?(step)
+      gone = false
       @db.transaction do
+        if through && !stored_current?(c[:id], through)
+          gone = true
+          next
+        end
+
         cards.where(id: c[:id]).update(approved_at: @clock.call, approved_by: by, updated_at: @clock.call, ack_at: nil,
-                                       ack_by: nil) # an approval ends an acknowledged wait (card 907)
+                                       ack_by: nil, **STORED_NONE) # an approval ends an acknowledged wait (card 907)
+        stored_ended(c, "approved by #{by} at once", by) unless through
         log(c[:id], "approve",
-            "#{approval_note(b, step)} (approved in #{b.label(c[:column])})#{' (forced: CI not asked)' if unasked}", by)
+            "#{approval_note(b, step)} (approved in #{b.label(c[:column])})#{' (forced: CI not asked)' if unasked}" \
+            "#{through_note(through) if through}", by)
         rebase_mark!(c, green, rebase, by) if rebase
         enqueue_ping(c, "approve", by, approve_ping_body(step, (CI_FORCED if unasked), rebase))
+      end
+      gone ? nil : card(c[:id])
+    end
+
+    # ── a stored approval: "approve once CI is green" ────────────────────────────────────────────────
+    #
+    # Approve on a running CI was refused ("approval waits for green CI") and the operator
+    # re-checked the card again and again. With `when_green: true` the SAME approval is kept instead: the card stores who
+    # asked, when, and the PR head it was asked for (cards.approve_when_green_*), stays in its gate counted as held
+    # (never waiting for the operator), and the notifier's approval prefetch pass carries it out — through the same code
+    # as the button, approved by who stored it — the first time the step's checks answer green at that head
+    # (Store#stored_event). The mark is the operator's explicit choice, never implied; no agent reaches it (Tools has no
+    # way), and Force / a drag approve at once and clear it. Everything else that ends the wait clears it with a line:
+    # the PR's head moves (the reviewer has not seen it), the card leaves the column, is archived or split, a handoff in
+    # place pins another head, the operator cancels (Store#unapprove), or the approval is refused when it comes to go
+    # through (a dependency, a rule): then the card waits for the operator again. A red CI keeps it (a green re-run
+    # of the same head goes through); a question or an external block holds it until they clear.
+
+    def stored_choice!(when_green, force, agent)
+      return unless when_green
+      raise Denied, "only the operator stores an approval" if agent
+      raise Invalid, "when_green: true waits for CI and force: true skips it — choose one" if force
+    end
+
+    def stored?(c) = !c[:approve_when_green_at].nil?
+
+    # a CI state a stored approval can wait out: running, not read yet or stuck, in no words of the host's own
+    def waits_ci?(pr) = WAITS_CI.key?(pr[:state]) && !pr[:reason]
+
+    # card JSON `gate_waits_ci`: the hold is one a stored approval waits out (the words hold_reason gives them)
+    def hold_waits_ci?(hold)
+      return false unless hold
+
+      WAITS_CI.each_value.any? { |w| hold.match?(/\A(?:PR #\d+|its PR): #{Regexp.escape(w)}\z/) }
+    end
+
+    # green_ci!'s answer for a run in progress with when_green: the head to pin (the handoff's, else the answer's) — none
+    # → refused, saying why; the PR already off the handoff's head → refused as an approval is
+    def waiting_for_green!(c, pr, what, drag)
+      moved = new_commits(c, pr)
+      raise Invalid, "#{what}: card ##{c[:id]} — #{moved}; hand it back for review#{drag}" if moved
+
+      head = c[:gate_head] || (pr[:head] if pr[:head].is_a?(String) && !pr[:head].empty?)
+      unless head
+        raise Invalid, "#{what}: card ##{c[:id]} — #{hold_reason(pr)}, and the host names no PR head to pin the approval " \
+                       "to; approval waits for green CI#{drag}"
+      end
+
+      Waiting.new(pr, head)
+    end
+
+    # Keep the approval for when CI is green → the card. Once: the UPDATE wins only while no mark is stored, so storing
+    # again keeps the first (its time, its by, its line).
+    def store_approval!(c, b, waiting, by)
+      now = @clock.call
+      why = hold_reason(waiting.pr)
+      @db.transaction do
+        won = cards.where(id: c[:id], approve_when_green_at: nil)
+                   .update(approve_when_green_at: now, approve_when_green_by: by, approve_when_green_head: waiting.head,
+                           updated_at: now, ack_at: nil, ack_by: nil, gate_state: why)
+        next if won.zero?
+
+        log(c[:id], "gate", "approval stored by #{by}: #{b.label(c[:column])} goes through once CI is green " \
+                            "(#{why}; pinned to #{short_heads(waiting.head)})", by)
+      end
+      card(c[:id])
+    end
+
+    # still the mark the pass read (a cancel, a move or a second pass since wins) — asked INSIDE the writing transaction
+    def stored_current?(id, through)
+      !cards.where(id: id, approve_when_green_at: through[:at]).for_update.select(:id).first.nil?
+    end
+
+    # the mark of c ended by `why` → one activity line (nothing when c holds none); the caller clears the columns
+    def stored_ended(c, why, by)
+      return unless stored?(c)
+
+      log(c[:id], "gate", "stored approval of #{c[:approve_when_green_by]} (#{stored_when(c[:approve_when_green_at])}) " \
+                          "cancelled: #{why}", by)
+    end
+
+    def stored_when(at) = Time.at(at).utc.strftime("%Y-%m-%d %H:%M UTC")
+
+    def through_note(through) = " (went through on green CI; approval stored #{stored_when(through[:at])})"
+
+    # The operator cancels a stored approval (unapprove): no move, one line.
+    def cancel_stored!(c, by)
+      by = who!(by)
+      @db.transaction do
+        won = cards.where(id: c[:id]).exclude(approve_when_green_at: nil).update(updated_at: @clock.call, **STORED_NONE)
+        stored_ended(c, "by #{by}", by) unless won.zero?
       end
       card(c[:id])
     end
@@ -2013,6 +2165,7 @@ module AgentsKanban
       c = card!(id)
       b = board_of(c[:project_slug])
       raise Invalid, "this board has no approval step (no gate with a single forward operator exit)" if b.approvals.empty?
+      return cancel_stored!(c, by) if stored?(c) # the stored approval is what there is to withdraw
 
       step = b.approval_into(c[:column])
       raise Invalid, "card ##{c[:id]} is in #{b.label(c[:column])} — no approval to withdraw there" unless step
@@ -3133,7 +3286,10 @@ module AgentsKanban
     # → [[card_id, state | "no PR" | "unavailable: <why>" | "skipped: <why>" | "failed: <why>", gate event], …]
     def approval_prefetch_pass
       gate_cards.map do |c, b|
-        next [c[:id], "skipped: #{prefetch_skipped(c, b)}", nil] unless b.green_ci_step?(approval_pending(c, b))
+        unless b.green_ci_step?(approval_pending(c, b))
+          stored_orphan!(c, b)
+          next [c[:id], "skipped: #{prefetch_skipped(c, b)}", nil]
+        end
 
         begin
           prefetch_approval(c, b)
@@ -3216,6 +3372,11 @@ module AgentsKanban
       return "no PR whose checks could be read" if pr.nil?
       return hold_reason(pr) unless pr[:state] == "success"
 
+      new_commits(c, pr)
+    end
+
+    # nil, or why the PR is not at the head the handoff saw
+    def new_commits(c, pr)
       head = c[:gate_head]
       return nil unless head && pr[:head] && pr[:head] != head
 
@@ -3240,9 +3401,7 @@ module AgentsKanban
       ref = pr[:number] ? "PR ##{pr[:number]}" : "its PR"
       case pr[:state]
       when "failure" then "#{ref}: CI failed"
-      when "stuck" then "#{ref}: CI is stuck (pending longer than the host allows)"
-      when "pending" then "#{ref}: CI is still running"
-      when "unpolled" then "#{ref}: CI not read yet"
+      when *WAITS_CI.keys then "#{ref}: #{WAITS_CI.fetch(pr[:state])}"
       when "nochecks" then "#{ref}: no CI checks ran"
       else "#{ref}: CI state #{pr[:state]}"
       end
@@ -3275,8 +3434,8 @@ module AgentsKanban
           waiting[r[:project_slug]] += 1
         elsif external?(r)
           external[r[:project_slug]] += 1
-        elsif holds.key?(r[:id])
-          held[r[:project_slug]] += 1
+        elsif holds.key?(r[:id]) || (stored?(r) && boards[r[:project_slug]].waiting.include?(r[:column]))
+          held[r[:project_slug]] += 1 # a stored approval waits for CI, also the moment before the pass
         elsif carried_on?(r, boards[r[:project_slug]])
           approved[r[:project_slug]] += 1
         elsif acknowledged?(r, boards[r[:project_slug]])
@@ -4512,7 +4671,62 @@ module AgentsKanban
         return [c[:id], "unavailable: #{e.message}", gate_event(c, b, "CI state unknown — #{e.message}", red: nil)]
       end
       red = RED.include?(pr&.dig(:state)) ? (pr[:finished_at] || 0) : nil
-      [c[:id], pr ? pr[:state] : "no PR", gate_event(c, b, hold_from(c, pr), red: red)]
+      event = stored?(c) ? stored_event(c, b, step, pr, red) : gate_event(c, b, hold_from(c, pr), red: red)
+      [c[:id], pr ? pr[:state] : "no PR", event]
+    end
+
+    # The pass's view of a card holding a stored approval → the gate event: :went_through (the approval was
+    # carried out), :cancelled (it ended: the head moved, or the approval was refused), or gate_event's.
+    #   * the PR is off the pinned head → the mark ends (the reviewer has not seen it): the card waits for the operator;
+    #   * green at the pinned head and no question / block open → the approval goes through (go_through!);
+    #   * otherwise the mark stays (red included: a green re-run of the same head goes through), the gate keeps its
+    #     hold and the red ping as today; "ready for your approval" is never said — the approval carries itself out.
+    def stored_event(c, b, step, pr, red)
+      pinned = c[:approve_when_green_head]
+      if pr && pr[:head] && pr[:head] != pinned
+        cards.where(id: c[:id], approve_when_green_at: c[:approve_when_green_at]).update(**STORED_NONE)
+        stored_ended(c, "the PR is at #{short_heads(pr[:head])}, not the #{short_heads(pinned)} it was stored for — " \
+                        "the reviewer has not seen it", @config.system_author)
+        return gate_event(c.merge(STORED_NONE), b, hold_from(c, pr), red: red) || :cancelled
+      end
+      # fail closed: an answer that names no head cannot show it is the head the reviewer saw — the mark keeps waiting
+      if pr && pr[:state] == "success" && pr[:head] == pinned && !flagged?(c) && hold_from(c, pr).nil?
+        went = go_through!(c, b, step, pr)
+        return went if went
+      end
+      gate_event(c, b, hold_from(c, pr), red: red, quiet: true)
+    end
+
+    # The stored approval of c carried out → :went_through | :cancelled (refused: the mark ended, the card waits for the
+    # operator) | nil (the mark was gone). The button's own code, approved by who stored it.
+    def go_through!(c, b, step, pr)
+      through = { at: c[:approve_when_green_at], pr: pr }
+      by = c[:approve_when_green_by]
+      done = if b.approval_from(c[:column])
+               move(c[:id], column: step.to, by: by, approval: true, through: through)
+             else
+               approve_in_place(c, b, step, by, through: through)
+             end
+      done && :went_through
+    rescue Invalid => e # Denied is an Invalid: a dependency, a rule — nothing changed; the operator decides again
+      refused_stored!(c, e.message)
+    end
+
+    def refused_stored!(c, why)
+      @db.transaction do
+        won = cards.where(id: c[:id], approve_when_green_at: c[:approve_when_green_at]).update(**STORED_NONE)
+        stored_ended(c, "refused when CI turned green — #{why}; the card waits for your approval", @config.system_author) \
+          unless won.zero?
+      end
+      :cancelled
+    end
+
+    # a stored approval on a card whose gate no longer asks CI (the board changed): nothing will ever carry it out
+    def stored_orphan!(c, b)
+      return unless stored?(c)
+
+      cards.where(id: c[:id]).update(**STORED_NONE)
+      stored_ended(c, "#{b.label(c[:column])} no longer waits for green CI", @config.system_author)
     end
 
     # Why one closed_prs answer cannot be told (pr_watch_pass), nil when it can: the key and the words must be real.
@@ -4555,7 +4769,7 @@ module AgentsKanban
     # → :red (pinged the owner) | :red_nobody (no owner session to ping) | :ready | nil. red: the finish time of a
     # RED answer (whatever the host's words for it — a reason: on a red merge CI too), nil when not red: ONE ping per CI
     # completion (ci_watches kind "gate_red", ref = that time).
-    def gate_event(c, b, why, red:)
+    def gate_event(c, b, why, red:, quiet: false)
       now = why || "ready"
       new_red = !red.nil? && watches_t.where(card_id: c[:id], kind: "gate_red", ref: red).empty? # a red completion not told
       return nil if now == c[:gate_state] && !new_red
@@ -4565,7 +4779,7 @@ module AgentsKanban
       @db.transaction do
         cards.where(id: c[:id]).update(gate_state: now)
         if why.nil?
-          next nil unless was # the first look at a card nobody recorded: nothing changed for anyone
+          next nil unless was && !quiet # the first look at a card nobody recorded; a stored approval says nothing
 
           log(c[:id], "gate", "ready for your approval: #{b.label(c[:column])}, CI green (was: #{was})", sys)
           next :ready
@@ -4587,7 +4801,9 @@ module AgentsKanban
     # host's ci: port for this step (the host picks the PR: e.g. the local PR at the local step, the public PR at the
     # final one). No PR, not finished, failed, not read yet or the port unreachable → refused with what it saw. An
     # answer's `reason:` is the host's own refusal (e.g. a prerequisite PR not merged), said in place of the CI wording.
-    def green_ci!(c, b, step, handoff: false)
+    # wait_out: true Store#approve when_green:) → a run still going (pending / unpolled / stuck, no reason of the
+    # host's) is not refused: it answers a Waiting (the answer + the head to pin) for store_approval!.
+    def green_ci!(c, b, step, handoff: false, wait_out: false)
       return unless b.green_ci_step?(step)
       unless @ci.respond_to?(:approval_checks)
         raise ConfigError, "#{b.label(step.from)} waits for green CI (requires_green_ci) but the Store got no ci: port " \
@@ -4619,6 +4835,8 @@ module AgentsKanban
         # CI" with the head pinned; an Approve never gets here on pending (the condition above), it is refused below
         return pr
       end
+
+      return waiting_for_green!(c, pr, what, drag) if wait_out && waits_ci?(pr)
 
       ref = pr[:number] ? "PR ##{pr[:number]}" : "its PR"
       raise Invalid, "#{what}: card ##{c[:id]} — #{pr[:reason]}#{handoff ? "; #{wait}" : ''}#{drag}" if pr[:reason]
@@ -4704,7 +4922,8 @@ module AgentsKanban
       ids.insert([pos || ids.size, ids.size].min, c[:id])
       renumber(ids)
       # a move to another column (any actor) ends the acknowledged wait (card 907); a reorder inside the column keeps it
-      ended = c[:column] == column ? {} : { ack_at: nil, ack_by: nil }
+      # ... and a stored approval: it belongs to the gate the card sits in
+      ended = c[:column] == column ? {} : { ack_at: nil, ack_by: nil }.merge(STORED_NONE)
       cards.where(id: c[:id]).update(column: column, updated_at: @clock.call, **ended)
       renumber_column(c[:project_slug], c[:column]) if c[:column] != column
     end
@@ -4820,6 +5039,7 @@ module AgentsKanban
         c[:approved_queue] = queues[c[:id]]
         c[:needs_rebase] = marks[c[:id]]
         c[:gate_hold] = holds[c[:id]]
+        c[:gate_waits_ci] = hold_waits_ci?(c[:gate_hold])
         c[:progress_stale] = progress_stale(c, b)
         c[:waiting_for_worker] = waiting_for_worker_json(c, b)
         c[:waiting] = waits_for_operator?(c, b, c[:gate_hold])

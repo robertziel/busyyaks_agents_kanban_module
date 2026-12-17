@@ -172,6 +172,9 @@ export const en = {
   "approve.nextFinal": "its agent merges and moves it to {then}",
   "approve.nextThen": "its agent carries on and moves it to {then}",
   "approve.next": "its agent carries on",
+  "approve.once": "✓ {name} once CI passes",
+  "approve.onceTitle":
+    "{title}. If CI is still running, the approval is kept and goes through by itself once CI is green on the same commit",
   // lib/graph: the workflow graph's words
   "graph.unnamed": "(unnamed)",
   "graph.note": "← {name} · {n} of {total} columns",
@@ -330,6 +333,8 @@ export const en = {
   "card.acknowledged": "acknowledged",
   "card.acknowledgedTitle": "acknowledged by {by} at {at}",
   "card.approved": "approved",
+  "card.stored": "approves once CI passes",
+  "card.storedTitle": "{by} approved it to go through once CI is green: not waiting for you",
   "card.ownerGoneTitle": "owner session {session} is gone — the watchdog releases the card",
   "card.ownerTitle": "owner session {session}: comments are typed into it",
   "card.ownerGone": "gone",

@@ -163,6 +163,9 @@ export const ko: Translation<typeof en, "ko"> = {
   "approve.nextFinal": "에이전트가 병합하고 {then}(으)로 옮깁니다",
   "approve.nextThen": "에이전트가 계속 진행하고 {then}(으)로 옮깁니다",
   "approve.next": "에이전트가 계속 진행합니다",
+  "approve.once": "✓ {name} (CI 통과 후)",
+  "approve.onceTitle":
+    "{title}. CI가 아직 실행 중이면 승인이 저장되고, 같은 커밋에서 CI가 통과하면 자동으로 진행됩니다",
   "graph.unnamed": "(이름 없음)",
   "graph.note": "← {name} · {total}개 열 중 {n}개",
   "graph.badge.waits": "응답 대기",
@@ -314,6 +317,8 @@ export const ko: Translation<typeof en, "ko"> = {
   "card.acknowledged": "확인됨",
   "card.acknowledgedTitle": "{by}이(가) {at}에 확인 처리",
   "card.approved": "승인됨",
+  "card.stored": "CI 통과 후 승인",
+  "card.storedTitle": "{by}님이 CI 통과 시 진행되도록 승인함: 당신의 처리를 기다리지 않음",
   "card.ownerGoneTitle": "소유 세션 {session}이(가) 사라졌습니다 — 워치독이 카드를 해제합니다",
   "card.ownerTitle": "소유 세션 {session}: 댓글이 이 세션에 입력됩니다",
   "card.ownerGone": "사라짐",

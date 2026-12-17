@@ -88,14 +88,21 @@ export function stepAt(approvals: ApprovalStep[], gates: string[], column: strin
 
 // The approve button's text: the step's own name (the gate's named exit — "Approve", "Open public PR", …), so the
 // operator reads what the click starts; a final step merges; in place the card stays where it is.
-export function approveLabel(step: ApprovalStep, label: (k: string) => string, inPlace = false): string {
+// once: CI is still running (the card's gate_waits_ci) — the click stores the approval for when CI is green
+export function approveLabel(step: ApprovalStep, label: (k: string) => string, inPlace = false, once = false): string {
   const { name } = step;
+  if (once) return tr("approve.once", { name });
   if (step.final) return tr("approve.final", { name });
   return tr(inPlace ? "approve.inPlace" : "approve.to", { name, column: label(step.to) });
 }
 
 // The approve button's tooltip: where the card goes and what its agent is pinged to do — every column named off the board.
-export function approveTitle(step: ApprovalStep, label: (k: string) => string, inPlace = false): string {
+export function approveTitle(step: ApprovalStep, label: (k: string) => string, inPlace = false, once = false): string {
+  const title = approveTitleBase(step, label, inPlace);
+  return once ? tr("approve.onceTitle", { title }) : title;
+}
+
+function approveTitleBase(step: ApprovalStep, label: (k: string) => string, inPlace: boolean): string {
   const { name } = step;
   const where = inPlace
     ? tr("approve.where.stays", { column: label(step.to) })
@@ -111,6 +118,15 @@ export function approveTitle(step: ApprovalStep, label: (k: string) => string, i
 // The Force button's tooltip: the same step, CI not asked — the agent is told to read the checks first.
 export function forceTitle(step: ApprovalStep, label: (k: string) => string): string {
   return tr("approve.forceTitle", { name: step.name, column: label(step.to) });
+}
+
+// at a gate that asks CI, every explicit approval — the Approve button, the step's own transition, a comment
+// action of that name — asks to be STORED when CI is still running (the view can be a minute old: the server decides);
+// any other move along the step is a drag and is never stored. true | undefined: the body field is sent only when true.
+export function whenGreen(step: ApprovalStep | null, asksCi: boolean, transition?: string): true | undefined {
+  if (!step || !asksCi) return undefined;
+  if (transition === undefined) return true;
+  return transition.toLowerCase() === step.name.toLowerCase() ? true : undefined;
 }
 
 // After the approval: what its agent does next.

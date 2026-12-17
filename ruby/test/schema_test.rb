@@ -71,9 +71,13 @@ class SchemaTest < Minitest::Test
     assert_equal %i[ack_at ack_by], db.schema(t[:cards]).map(&:first) & %i[ack_at ack_by],
                  "v22 = + cards.ack_at / ack_by"
     refute db.schema(t[:boards]).map(&:first).include?(:ci_required), "v22 has no boards.ci_required"
-    S.migrate!(db, prefix: p) # = to: VERSION
-    assert_equal 23, S::VERSION
+    S.migrate!(db, prefix: p, to: 23)
     assert db.schema(t[:boards]).map(&:first).include?(:ci_required), "v23 = + boards.ci_required"
+    stored = %i[approve_when_green_at approve_when_green_by approve_when_green_head]
+    assert_empty db.schema(t[:cards]).map(&:first) & stored, "v23 has no stored approval"
+    S.migrate!(db, prefix: p) # = to: VERSION
+    assert_equal 24, S::VERSION
+    assert_equal stored, db.schema(t[:cards]).map(&:first) & stored, "v24 = + the stored approval"
     S.migrate!(db, prefix: p) # idempotent
     assert db.schema(t[:board_transitions]).map(&:first).include?(:comment),
            "v18 = + board_transitions.comment"

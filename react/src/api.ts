@@ -45,7 +45,11 @@ export interface KanbanApi {
   // optional: the agents at work on each of the board's cards right now (the card faces; absent = none shown)
   boardPresence?: (slug: string) => Promise<BoardPresence>;
   createCard(slug: string, body: { title: string; column: string; description?: string }): Promise<CardData>;
-  move(id: number, body: { column?: string; transition?: string; position?: number }): Promise<MoveResult>;
+  // when_green: with the step's own transition, CI still running stores the approval instead of refusing it
+  move(
+    id: number,
+    body: { column?: string; transition?: string; position?: number; when_green?: boolean },
+  ): Promise<MoveResult>;
   update(id: number, patch: CardPatch): Promise<CardData>;
   assign(id: number, assignee: string): Promise<CardData>; // "" unassigns
   archive(id: number, archived: boolean): Promise<CardData>;
@@ -61,13 +65,19 @@ export interface KanbanApi {
   acknowledge?: (id: number, acknowledged: boolean) => Promise<CardData>;
   setOwner(id: number, session: string): Promise<CardData>; // "" clears
   // force: the operator's Force — approve without the green-CI gate (the gate column's requires_green_ci); only with approved true
-  approve(id: number, approved: boolean, force?: boolean): Promise<CardData>;
+  // whenGreen: CI still running stores the approval, which goes through once CI is green (never with force);
+  // approve(id, false) also cancels a stored approval
+  approve(id: number, approved: boolean, force?: boolean, whenGreen?: boolean): Promise<CardData>;
   // optional: the operator takes one assigned PR off the card, with the reason (logged on the card); absent = no action
   prUnassign?: (id: number, prUrl: string, reason: string) => Promise<CardData>;
   dialogAnswer(id: number, key: string): Promise<CardData>;
   // + delivered. move: a comment action out of the card's column — the comment posted and the card moved
   // along that transition in one go ({transition, column} sent with the body), or nothing (422 with the reason)
-  comment(id: number, body: string, move?: { transition: string; column: string }): Promise<CardData>;
+  comment(
+    id: number,
+    body: string,
+    move?: { transition: string; column: string; when_green?: boolean },
+  ): Promise<CardData>;
   commentUpdate(commentId: number, body: string): Promise<CardData>;
   commentDelete(commentId: number): Promise<CardData>;
   checklistCreate(cardId: number, title: string): Promise<CardData>;

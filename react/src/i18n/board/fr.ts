@@ -176,6 +176,9 @@ export const fr: Translation<typeof en, "fr"> = {
   "approve.nextFinal": "son agent la fusionne et la déplace vers {then}",
   "approve.nextThen": "son agent continue et la déplace vers {then}",
   "approve.next": "son agent continue",
+  "approve.once": "✓ {name} dès que la CI passe",
+  "approve.onceTitle":
+    "{title}. Si la CI tourne encore, la validation est conservée et s’applique toute seule dès que la CI est verte sur le même commit",
   "graph.unnamed": "(sans nom)",
   "graph.note": "← {name} · {n} sur {total} colonnes",
   "graph.badge.waits": "vous attend",
@@ -330,6 +333,8 @@ export const fr: Translation<typeof en, "fr"> = {
   "card.acknowledged": "pris en note",
   "card.acknowledgedTitle": "prise en note par {by} le {at}",
   "card.approved": "validée",
+  "card.stored": "validée dès CI verte",
+  "card.storedTitle": "{by} l’a validée pour passer dès que la CI est verte : elle n’attend pas votre action",
   "card.ownerGoneTitle": "la session propriétaire {session} a disparu — le watchdog libère la carte",
   "card.ownerTitle": "session propriétaire {session}\u00a0: les commentaires y sont saisis",
   "card.ownerGone": "disparue",

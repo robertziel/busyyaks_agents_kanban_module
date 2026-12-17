@@ -58,7 +58,9 @@ module AgentsKanban
     # card keeps everything and only stops counting as waiting for the operator, until its wait changes
     # 23 = + boards.ci_required (text JSON {repo => [checks]}, null = none): the checks that gate each repo's PR,
     # stored with the board (Board#ci_required); no data step: every board starts with none
-    VERSION = 23
+    # 24 = cards.approve_when_green_at / _by / _head: the operator's STORED approval — "approve once CI is
+    # green" (Store#approve when_green:) — who stored it, when, and the PR head it was stored for; null = none; no data step
+    VERSION = 24
     # The length of every project_slug column (a varchar(255) on PostgreSQL): a sub-board's slug "<parent>~<card id>"
     # must fit it.
     SLUG_MAX = 255
@@ -129,6 +131,10 @@ module AgentsKanban
       end
       add_missing(db, t[:cards], [[:ack_at, Integer], [:ack_by, String]]) if to >= 22 # card 907: acknowledged wait
       add_missing(db, t[:boards], [[:ci_required, String, { text: true }]]) if to >= 23
+      if to >= 24 # the stored approval
+        add_missing(db, t[:cards], [[:approve_when_green_at, Integer], [:approve_when_green_by, String],
+                                    [:approve_when_green_head, String],])
+      end
       t
     end
 
