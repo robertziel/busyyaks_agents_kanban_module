@@ -656,7 +656,7 @@ module AgentsKanban
 
     # Approved, owned, and the next step is its agent's — whatever CI says: the progress watch's gate scope.
     def agents_next_step?(c, b)
-      !c[:approved_at].nil? && !needs_operator?(c) && !c[:owner_session].to_s.empty? &&
+      approved?(c, b) && !needs_operator?(c) && !c[:owner_session].to_s.empty? &&
         b.waiting.include?(c[:column]) && !b.agent_next(c[:column]).nil?
     end
 
@@ -1303,8 +1303,10 @@ module AgentsKanban
           if step
             # the operator moving a card from an approval step's gate into its target IS that approval (any other move
             # into it — from elsewhere, by a catch-all edge — is a plain move: nobody is pinged to carry on)
-            cards.where(id: c[:id]).update(approved_at: @clock.call, approved_by: by)
+            chained = b.chained_gate?(step.to) # the approval ends on arrival, the next step is the operator's
+            cards.where(id: c[:id]).update(approved_at: @clock.call, approved_by: by) unless chained
             note = approval_note(b, step)
+            note += chained_note(b, step) if chained
             unasked = b.green_ci_step?(step) && !checked
             how = force ? "forced" : "dragged"
             note += " (#{how}: CI not asked)" if unasked
@@ -1847,7 +1849,7 @@ module AgentsKanban
     # approved it, and never for a flagged card — the agent re-pins the head it hands over (a fix pushed after CI went
     # red in the gate, new commits reviewed since the handoff) without the operator moving the card out and back.
     def in_place_handoff!(b, c)
-      unless b.green_ci_step?(b.approval_from(c[:column])) && !c[:approved_at]
+      unless b.green_ci_step?(b.approval_from(c[:column])) && !approved?(c, b)
         raise Denied, "card ##{c[:id]} is in #{b.label(c[:column])}: a handoff in place is only into an unapproved gate " \
                       "whose approval waits for green CI"
       end
@@ -2169,6 +2171,11 @@ module AgentsKanban
 
       step = b.approval_into(c[:column])
       raise Invalid, "card ##{c[:id]} is in #{b.label(c[:column])} — no approval to withdraw there" unless step
+      if b.chained_gate?(c[:column])
+        nxt = b.approval_from(c[:column])
+        raise Invalid, "card ##{c[:id]} is in #{b.label(c[:column])}: the approval led into this gate and its step " \
+                       "already ran — nothing to withdraw; the next step is #{nxt.name || b.label(nxt.to)}"
+      end
       raise Invalid, "card ##{c[:id]} is not approved — nothing to withdraw" unless c[:approved_at]
 
       move(id, column: step.from, by: by, withdraw: true)
@@ -3302,7 +3309,7 @@ module AgentsKanban
     # The approval step the operator's Approve would take for card c on board b, or nil: the step leaving its gate, or
     # the step leading into its gate while the card sits there unapproved (Store#approve's two cases).
     def approval_pending(c, b)
-      b.approval_from(c[:column]) || (c[:approved_at] ? nil : b.approval_into(c[:column]))
+      b.approval_from(c[:column]) || (approved?(c, b) ? nil : b.approval_into(c[:column]))
     end
 
     # Every unarchived card the operator can Approve now, with the step it takes, in id order — the cards the prefetch
@@ -3779,7 +3786,7 @@ module AgentsKanban
       act = activity_t.where(card_id: c[:id], kind: PROGRESS_KINDS).exclude(author: @config.system_author)
                       .order(Sequel.desc(:created_at), Sequel.desc(:id)).select(:id, :kind, :created_at).first
       # an approval is progress: the agent's stretch on an approved gate card starts no earlier than it
-      approved = agents_next_step?(c, b) ? c[:approved_at] : nil
+      approved = agents_next_step?(c, b) ? approved_at_of(c, b) : nil
       latest = [c[:created_at], approved, act&.fetch(:created_at), *marks.values.map { |m| m["at"] }].compact.max
       json = marks.empty? ? nil : JSON.generate(marks)
       # progress only moves the stretch FORWARD: a vanished mark (a port kind missing for a pass, a deleted branch) or a
@@ -3879,7 +3886,18 @@ module AgentsKanban
       end
     end
 
-    def approved_step(c, b) = c[:approved_at] && !b.terminal?(c[:column]) ? b.approval_into(c[:column]) : nil
+    def approved_step(c, b) = approved?(c, b) && !b.terminal?(c[:column]) ? b.approval_into(c[:column]) : nil
+
+    # The approval stored on card c as it reads NOW: nil in a chained gate, where a stored approval belongs to
+    # the step that led in and its step already ran (rows written before the fix carry one).
+    def approved_at_of(c, b) = b.chained_gate?(c[:column]) ? nil : c[:approved_at]
+    def approved?(c, b) = !approved_at_of(c, b).nil?
+
+    def chained_note(b, step)
+      nxt = b.approval_from(step.to)
+      " — the approval ends here: #{b.label(step.to)} is the gate of #{nxt.name || b.label(nxt.to)}, " \
+        "which the operator approves"
+    end
 
     # ── the approved queue ─────────────────────────────────────────────────────────────────────────────
     # The cards approved into the same column of a board (approved_step: their agents carry each on — merge it, build its
@@ -3887,12 +3905,15 @@ module AgentsKanban
     # Order only: nothing is refused for it — a card ahead that is held (red CI, a question) does not hold the others.
     # → {card_id => {column, position (1 = next), of, ahead: [{id, priority}]}} for the approved cards among `list`.
     def approved_queues(list, boards)
-      mine = list.select { |c| c[:approved_at] }
+      stored = list.select { |c| c[:approved_at] }
+      return {} if stored.empty?
+
+      boards = boards ? boards.dup : {}
+      stored.map { |c| c[:project_slug] }.uniq.each { |s| boards[s] ||= board_of(s) }
+      mine = stored.select { |c| approved?(c, boards[c[:project_slug]]) }
       return {} if mine.empty?
 
       slugs = mine.map { |c| c[:project_slug] }.uniq
-      boards = boards ? boards.dup : {}
-      slugs.each { |s| boards[s] ||= board_of(s) }
       # only the columns an approval step leads into (Board#approval_into), every other approved card is no queue's
       targets = slugs.flat_map { |s| boards[s].approvals.map(&:to) }.uniq
       rows = project_cards.where(project_slug: slugs, column: targets, archived_at: nil, on_hold_at: nil)
@@ -4418,7 +4439,7 @@ module AgentsKanban
       if cfg.gate?(c[:column])
         e = cfg.workflow.edge(from: c[:column], to: column, actor: :agent)
         raise Denied, "only the operator moves a card out of #{cfg.label(c[:column])}" unless e && !e.fan_out
-        unless c[:approved_at]
+        unless approved?(c, cfg)
           into = cfg.approval_into(c[:column])
           how = if into
                   " (approval = the operator's move #{cfg.label(into.from)} → #{cfg.label(into.to)}, or the " \
@@ -4650,7 +4671,7 @@ module AgentsKanban
 
     # Why a gate card is not asked (approval_prefetch_pass): approved, its agent carries on — or no step at all.
     def prefetch_skipped(c, b)
-      return "approved by #{c[:approved_by]}, its agent carries on" if c[:approved_at] && b.approval_into(c[:column])
+      return "approved by #{c[:approved_by]}, its agent carries on" if approved?(c, b) && b.approval_into(c[:column])
       step = approval_pending(c, b)
       return "#{b.label(step.from)} does not wait for green CI (no requires_green_ci in the workflow)" if step
 
@@ -5033,6 +5054,8 @@ module AgentsKanban
       links = card_links(list, boards)
       list.each do |c|
         b = boards[c[:project_slug]]
+        # a stored approval in a chained gate is the step that led in, never the next one's — read as none
+        c[:approved_at] = c[:approved_by] = nil if c[:approved_at] && !approved?(c, b)
         c[:waits_for] = links[c[:id]][:waits_for]
         c[:blocks] = links[c[:id]][:blocks]
         c[:sub_board] = subs[sub_slug(c[:project_slug], c[:id])] if sub_boards?

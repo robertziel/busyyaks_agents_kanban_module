@@ -364,6 +364,15 @@ host's own ledger records each run. Prefix `""` = the unprefixed table names (a 
   edge back, the move entry ends "(approval withdrawn)"; not in a step's `to`, or not approved → `Invalid` saying which
   (never a silent no-op). Moving an approved card anywhere but a terminal column withdraws the approval (terminal:
   history); a gate re-entered by a drag holds no `approved_at`, `gate_head` or `gate_state` of an earlier visit.
+  **Chained gate** (`Board#chained_gate?`): a column that an approval step leads into AND the next step
+  leaves (Local: Merged between "Approve" and "Open public draft"). Approving the next step moves the card out, so an
+  approval on a card sitting there is never the next step's: the approval ENDS on arrival — `move` writes no
+  `approved_at` / `approved_by` (the `approve` entry ends "— the approval ends here: <C> is the gate of <next>, which the
+  operator approves"; the owner is still pinged to carry out the step that led in); every read of a stored approval
+  (`Store#approved?`: card JSON `approved` / `approved_by`, `carried_on`, the approved queue, `approval_pending`, the
+  progress watch, a handoff in place) treats one found there (rows from before) as none; `Store#unapprove` there is
+  `Invalid` (the step already ran — nothing to withdraw; it never moves the card back). The React dialog shows "Approved by" /
+  Withdraw only where the step shown is the one INTO the card's column.
 - **The operator is never stuck** (`ruby/test/operator_unstuck_test.rb`): on a board with the
   operator's catch-all edge a drag between any two columns goes through — a flagged card (`needs_operator` /
   `blocked_external` hold agents only; the operator's comment clears both), at the review round limit, with CI red.
