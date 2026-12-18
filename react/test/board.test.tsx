@@ -1320,6 +1320,46 @@ describe("Board", () => {
     await waitFor(() => expect(api.calls).toContain("approve 8 true"));
   });
 
+  // Local: Merged is the `to` of one approval step and the `from` of the next — the stored approval belongs to
+  // the step that led in, so the dialog offers the next step and never "Approved by" / Withdraw
+  describe("a chained gate", () => {
+    const chained = () => {
+      const data = boardData(localV4, [
+        card({
+          id: 9,
+          column: "local_merged_pr",
+          title: "CG",
+          owner_session: "s1",
+          approved: "2026-11-09T10:00:00Z",
+          approved_by: "op@x",
+        }),
+      ]);
+      const into = data.board.rules.gates.approvals.find((a) => a.to === "local_merged_pr")!;
+      expect(into).toBeDefined();
+      data.board.rules.gates.approvals.push({
+        ...into,
+        from: "local_merged_pr",
+        to: "deploy_check",
+        name: "Open public draft",
+        then: null,
+        final: false,
+      });
+      return data;
+    };
+
+    it("shows the next step's button, no Approved by, no Withdraw", async () => {
+      const data = chained();
+      const api = fakeApi(
+        data,
+        data.columns.flatMap((c) => c.cards),
+      );
+      render(<Host api={api} view={{ card: 9, panel: null, archived: false }} />);
+      expect(await screen.findByRole("button", { name: /Open public draft/ })).toBeInTheDocument();
+      expect(screen.queryByText(/Approved by/)).toBeNull();
+      expect(screen.queryByText("Withdraw approval")).toBeNull();
+    });
+  });
+
   // three stray withdrawals came from one unconfirmed click on the sticky bar
   describe("Withdraw approval asks for a confirm", () => {
     const approved = () => [

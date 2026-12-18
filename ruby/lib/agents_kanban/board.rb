@@ -150,6 +150,9 @@ module AgentsKanban
     def approval_for(from, to) = @approvals.find { |a| a.from == from && a.to == to }
     def approval_from(column) = @approvals.find { |a| a.from == column }
     def approval_into(column) = @approvals.find { |a| a.to == column }
+    # A chained gate: a column that an approval step leads into AND the next approval step leaves. Approving
+    # the next step MOVES the card out, so an approval stored on a card sitting there is never the next step's.
+    def chained_gate?(column) = !approval_from(column).nil? && !approval_into(column).nil?
     # Where an agent takes an APPROVED card on from this gate: the gate's one named agent way on (not back to
     # a work column), or nil — a gate with no such way waits for the operator whatever its card's approval.
     def agent_next(column) = gate?(column) ? next_for_agent(column.to_s) : nil

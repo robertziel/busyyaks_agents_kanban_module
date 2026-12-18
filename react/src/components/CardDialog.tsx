@@ -472,7 +472,11 @@ function CardDetail({
   // each sent as {transition, column} — the board's workflow decides, never a column list of this file.
   // the approval step this card is at: waiting in its `from` (a gate), approved in its `to`, or unapproved in a `to`
   // that is a gate (dragged there: approved in place)
-  const at = stepAt(gates.approvals, gates.handoff?.columns ?? [], c.column, !!c.approved);
+  // in a chained gate (a step leads in AND the next step leaves) a stored approval is the step that led in,
+  // never the next one's. The server already nulls it (Store#decorate); this guard is the same rule on this side, on
+  // purpose, so the dialog stays right with an older server's JSON: it counts only where the step shown is INTO this column
+  const approvedHere = c.approved && !gates.approvals.some((a) => a.from === c.column) ? c.approved : null;
+  const at = stepAt(gates.approvals, gates.handoff?.columns ?? [], c.column, !!approvedHere);
   const step = at?.step ?? null;
   // does this step's gate wait for green CI? The board's own choice per gate column (rules.green_ci)
   const stepAsksCi = !!step && shape.rules.green_ci.includes(step.from);
@@ -1493,12 +1497,12 @@ function CardDetail({
           <div ref={setActs} className="kb-side-acts" role="group" aria-label={t("move.label")}>
             {step && (
               <div className="kb-approve">
-                {c.approved ? (
+                {approvedHere ? (
                   <>
                     <p className="kb-approved-now">
                       {tx("move.approvedBy", {
                         who: <b>{c.approved_by}</b>,
-                        at: isoAt(c.approved),
+                        at: isoAt(approvedHere),
                         next: approvedNext(step, colLabel),
                       })}
                     </p>
@@ -1507,7 +1511,7 @@ function CardDetail({
                       type="button"
                       className="btn small kb-withdraw-btn"
                       disabled={busy}
-                      onClick={() => setWithdrawFor(c.approved)}
+                      onClick={() => setWithdrawFor(approvedHere)}
                       title={t("move.withdrawTitle", { column: colLabel(step.from) })}
                     >
                       {t("move.withdraw")}
@@ -1565,7 +1569,7 @@ function CardDetail({
                     )}
                   </div>
                 )}
-                {!c.owner_session && !c.approved && <p className="muted">{t("move.nobodyPinged")}</p>}
+                {!c.owner_session && !approvedHere && <p className="muted">{t("move.nobodyPinged")}</p>}
               </div>
             )}
             <label className="kb-side-field" title={transitionMoves.length === 0 ? t("move.noTransition") : undefined}>
@@ -1599,7 +1603,7 @@ function CardDetail({
           }}
         />
       )}
-      {withdrawFor !== null && withdrawFor === c.approved && step && (
+      {withdrawFor !== null && withdrawFor === approvedHere && step && (
         <WithdrawModal
           id={id}
           columnLabel={colLabel(step.from)}
