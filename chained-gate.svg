@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" width="1200" height="760" role="img" aria-label="A card approved from Local: Human review into Local: Merged, where the next approval, Open public draft, starts. Before: the card kept the first approval, so its dialog said approved, hid the Open public draft button, and Withdraw moved it back past the merge. Now: the approval ends on arrival, the dialog shows Open public draft, and Withdraw is refused." font-family="Inter,Segoe UI,Helvetica,Arial,sans-serif">
+  <title>Which step an approval belongs to in a chained gate</title>
+  <defs>
+    <marker id="k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#5a6478"/></marker>
+    <marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#b42318"/></marker>
+    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#12703a"/></marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#2456b8"/></marker>
+  </defs>
+  <rect width="1200" height="760" fill="#fff"/>
+  <text x="40" y="52" font-size="28" fill="#1b2230" font-weight="700">Which step an approval belongs to in a chained gate</text>
+  <text x="40" y="82" font-size="17" fill="#5a6478">The operator approves a card into Local: Merged, and Local: Merged is where the next approval, "Open public draft", starts.</text>
+
+  <!-- BEFORE -->
+  <rect x="30" y="104" width="1140" height="318" rx="14" fill="#fafbfd" stroke="#cfd5e0"/>
+  <text x="50" y="134" font-size="17" fill="#b42318" font-weight="700">Before</text>
+  <rect x="50" y="160" width="230" height="64" rx="10" fill="#fff" stroke="#cfd5e0" stroke-width="1.8"/>
+  <text x="165" y="188" font-size="16" fill="#1b2230" text-anchor="middle" font-weight="700">Local: Human review</text>
+  <text x="165" y="209" font-size="14" fill="#5a6478" text-anchor="middle">PR waits for the operator</text>
+  <line x1="280" y1="192" x2="452" y2="192" stroke="#2456b8" stroke-width="2.5" marker-end="url(#b)"/>
+  <text x="366" y="180" font-size="14" fill="#2456b8" text-anchor="middle">Approve · 16:20</text>
+  <rect x="460" y="160" width="280" height="64" rx="10" fill="#fff" stroke="#b42318" stroke-width="1.8"/>
+  <text x="600" y="188" font-size="16" fill="#1b2230" text-anchor="middle" font-weight="700">Local: Merged</text>
+  <text x="600" y="209" font-size="14" fill="#b42318" text-anchor="middle">keeps "approved 16:20"</text>
+  <line x1="740" y1="192" x2="912" y2="192" stroke="#b42318" stroke-width="2.5" stroke-dasharray="7 6"/>
+  <text x="826" y="180" font-size="14" fill="#b42318" text-anchor="middle">Open public draft</text>
+  <text x="826" y="214" font-size="14" fill="#b42318" text-anchor="middle">button hidden</text>
+  <rect x="920" y="160" width="230" height="64" rx="10" fill="#fff" stroke="#cfd5e0" stroke-width="1.8"/>
+  <text x="1035" y="188" font-size="16" fill="#1b2230" text-anchor="middle" font-weight="700">Public: Human review</text>
+  <text x="1035" y="209" font-size="14" fill="#5a6478" text-anchor="middle">never reached</text>
+  <!-- dialog mock -->
+  <rect x="440" y="252" width="320" height="104" rx="10" fill="#fdecea" stroke="#b42318" stroke-width="1.8"/>
+  <text x="600" y="280" font-size="16" fill="#b42318" text-anchor="middle" font-weight="700">Card dialog</text>
+  <text x="600" y="302" font-size="14" fill="#b42318" text-anchor="middle">"✓ Approved by the operator · 16:20 —</text>
+  <text x="600" y="320" font-size="14" fill="#b42318" text-anchor="middle">its agent carries on"</text>
+  <rect x="530" y="328" width="140" height="22" rx="6" fill="#fff" stroke="#b42318"/>
+  <text x="600" y="344" font-size="14" fill="#b42318" text-anchor="middle">Withdraw approval</text>
+  <line x1="600" y1="224" x2="600" y2="250" stroke="#5a6478" stroke-width="2.5" marker-end="url(#k)"/>
+  <path d="M530 345 C 300 385, 130 340, 140 230" fill="none" stroke="#b42318" stroke-width="2.5" marker-end="url(#r)"/>
+  <text x="320" y="292" font-size="14" fill="#b42318" text-anchor="middle">moved back,</text>
+  <text x="320" y="310" font-size="14" fill="#b42318" text-anchor="middle">past a merge that ran</text>
+  <rect x="800" y="252" width="350" height="104" rx="10" fill="#fff" stroke="#b42318" stroke-width="1.8"/>
+  <text x="975" y="280" font-size="16" fill="#1b2230" text-anchor="middle" font-weight="700">Both sides wait</text>
+  <text x="975" y="302" font-size="14" fill="#1b2230" text-anchor="middle">operator: "it is approved"</text>
+  <text x="975" y="320" font-size="14" fill="#1b2230" text-anchor="middle">agent: "the next step is the operator's"</text>
+  <text x="975" y="342" font-size="14" fill="#b42318" text-anchor="middle" font-weight="700">stuck 6 hours</text>
+  <text x="50" y="400" font-size="14" fill="#5a6478">The card remembered THAT it was approved, not WHICH step: the old approval read as approval of the next one.</text>
+
+  <!-- NOW -->
+  <rect x="30" y="440" width="1140" height="300" rx="14" fill="#fafbfd" stroke="#cfd5e0"/>
+  <text x="50" y="470" font-size="17" fill="#12703a" font-weight="700">Now</text>
+  <rect x="50" y="496" width="230" height="64" rx="10" fill="#fff" stroke="#cfd5e0" stroke-width="1.8"/>
+  <text x="165" y="524" font-size="16" fill="#1b2230" text-anchor="middle" font-weight="700">Local: Human review</text>
+  <text x="165" y="545" font-size="14" fill="#5a6478" text-anchor="middle">PR waits for the operator</text>
+  <line x1="280" y1="528" x2="452" y2="528" stroke="#2456b8" stroke-width="2.5" marker-end="url(#b)"/>
+  <text x="366" y="516" font-size="14" fill="#2456b8" text-anchor="middle">Approve</text>
+  <text x="366" y="550" font-size="14" fill="#5a6478" text-anchor="middle">agent pinged: merge</text>
+  <rect x="460" y="496" width="280" height="64" rx="10" fill="#e6f5ec" stroke="#12703a" stroke-width="1.8"/>
+  <text x="600" y="524" font-size="16" fill="#12703a" text-anchor="middle" font-weight="700">Local: Merged</text>
+  <text x="600" y="545" font-size="14" fill="#12703a" text-anchor="middle">approval ends on arrival</text>
+  <line x1="740" y1="528" x2="912" y2="528" stroke="#12703a" stroke-width="2.5" marker-end="url(#g)"/>
+  <text x="826" y="516" font-size="14" fill="#12703a" text-anchor="middle">Open public draft</text>
+  <text x="826" y="550" font-size="14" fill="#12703a" text-anchor="middle">the operator's click</text>
+  <rect x="920" y="496" width="230" height="64" rx="10" fill="#fff" stroke="#cfd5e0" stroke-width="1.8"/>
+  <text x="1035" y="524" font-size="16" fill="#1b2230" text-anchor="middle" font-weight="700">Public: Human review</text>
+  <text x="1035" y="545" font-size="14" fill="#5a6478" text-anchor="middle">reached</text>
+  <rect x="440" y="588" width="320" height="104" rx="10" fill="#e6f5ec" stroke="#12703a" stroke-width="1.8"/>
+  <text x="600" y="616" font-size="16" fill="#12703a" text-anchor="middle" font-weight="700">Card dialog</text>
+  <rect x="445" y="628" width="310" height="26" rx="6" fill="#12703a"/>
+  <text x="600" y="646" font-size="14" fill="#fff" text-anchor="middle" font-weight="700">Open public draft → Public: Human review</text>
+  <text x="600" y="678" font-size="14" fill="#12703a" text-anchor="middle">no "Approved by", no Withdraw</text>
+  <line x1="600" y1="560" x2="600" y2="586" stroke="#5a6478" stroke-width="2.5" marker-end="url(#k)"/>
+  <rect x="800" y="588" width="350" height="104" rx="10" fill="#fff" stroke="#cfd5e0" stroke-width="1.8"/>
+  <text x="975" y="616" font-size="16" fill="#1b2230" text-anchor="middle" font-weight="700">Withdraw asked anyway</text>
+  <text x="975" y="638" font-size="14" fill="#1b2230" text-anchor="middle">refused: "its step already ran —</text>
+  <text x="975" y="656" font-size="14" fill="#1b2230" text-anchor="middle">the next step is Open public draft"</text>
+  <text x="975" y="678" font-size="14" fill="#12703a" text-anchor="middle">the card stays in Local: Merged</text>
+  <rect x="50" y="588" width="350" height="104" rx="10" fill="#fff" stroke="#cfd5e0" stroke-width="1.8"/>
+  <text x="225" y="616" font-size="16" fill="#1b2230" text-anchor="middle" font-weight="700">Stays the same</text>
+  <text x="225" y="638" font-size="14" fill="#1b2230" text-anchor="middle">the agent's ping to merge</text>
+  <text x="225" y="656" font-size="14" fill="#1b2230" text-anchor="middle">the approval line in the activity</text>
+  <text x="225" y="678" font-size="14" fill="#1b2230" text-anchor="middle">Awaiting merge: "Approved by" + Withdraw</text>
+  <text x="50" y="722" font-size="14" fill="#5a6478">A card stored approved there before the fix reads as not approved; nothing in the database is rewritten.</text>
+</svg>
