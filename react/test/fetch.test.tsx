@@ -24,6 +24,38 @@ describe("useFetch", () => {
     expect(calls).toBe(3);
   });
 
+  it("`initial` is the data of the first render — nothing is loading — until the load answers", async () => {
+    let answer!: (v: string) => void;
+    const { result } = renderHook(() =>
+      useFetch(() => new Promise<string>((resolve) => (answer = resolve)), [], "held"),
+    );
+    expect(result.current.data).toBe("held");
+    expect(result.current.loading).toBe(false);
+    await act(async () => {
+      answer("loaded");
+      await Promise.resolve();
+    });
+    expect(result.current.data).toBe("loaded");
+  });
+
+  it("`initial` is read once: a later value does not replace what was loaded", async () => {
+    const { result, rerender } = renderHook(
+      ({ held }: { held: string }) => useFetch(() => Promise.resolve("loaded"), [], held),
+      {
+        initialProps: { held: "held" },
+      },
+    );
+    await waitFor(() => expect(result.current.data).toBe("loaded"));
+    rerender({ held: "another" });
+    expect(result.current.data).toBe("loaded");
+  });
+
+  it("a failed load keeps `initial` beside its error", async () => {
+    const { result } = renderHook(() => useFetch<string>(() => Promise.reject(new Error("down")), [], "held"));
+    await waitFor(() => expect(result.current.error?.message).toBe("down"));
+    expect(result.current.data).toBe("held");
+  });
+
   it("reads the latest fn and keeps the last good data beside an error", async () => {
     let fail = false;
     const { result } = renderHook(() =>

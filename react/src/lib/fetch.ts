@@ -1,6 +1,8 @@
 // One async resource: what the api answered, the error it raised (kept beside the last good data, never in its
 // place), and a reload. Stale-while-revalidate at component scope — the library keeps no global cache, so two hosts
 // (or two boards on one page) never share state by accident.
+// `initial` = data the caller already holds: it is the data of the first render (nothing is loading, no empty frame)
+// until the first load answers. Read once, at mount — a later value is ignored, what was loaded stays.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 export type Resource<T> = {
@@ -12,8 +14,8 @@ export type Resource<T> = {
   reload: () => Promise<Error | null>;
 };
 
-export function useFetch<T>(fn: () => Promise<T>, deps: unknown[]): Resource<T> {
-  const [data, setData] = useState<T | undefined>(undefined);
+export function useFetch<T>(fn: () => Promise<T>, deps: unknown[], initial?: T): Resource<T> {
+  const [data, setData] = useState<T | undefined>(initial);
   const [error, setError] = useState<Error | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const latest = useRef(fn);

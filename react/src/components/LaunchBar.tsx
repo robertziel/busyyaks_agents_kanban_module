@@ -1,7 +1,9 @@
 // The Launch bar: one split pill per agent type (the main half starts a session of that type, the menu half picks
 // one of the type's launchers — remembered per viewer and type), and the cap line "N / M running". Data and
 // verdicts come from the engine (api.launches / api.launch): a pill is greyed with the cap it hits, and the server's
-// refusal (422 with who runs) is shown verbatim — the bar counts nothing itself.
+// refusal (422 with who runs) is shown verbatim — the bar counts nothing itself. A host that already holds the
+// launches hands them in as `initial`: the first render draws them instead of nothing, so the bar is never an empty
+// frame that resizes its row when the pills arrive; what api.launches answers replaces them.
 import { useEffect, useState, type ReactNode } from "react";
 import { errMsg, type LaunchApi } from "../api";
 import { useFetch } from "../lib/fetch";
@@ -20,6 +22,9 @@ export type LaunchBarProps = {
   // the host's mark for a launcher's kind (its harness: claude_code, hermes, codex, pi, opencode, …), drawn before
   // the launcher's label in the pill and its menu; none = the label alone
   launcherIcon?: (kind: string) => ReactNode;
+  // the launches the host already holds for this slug (they came with its page): drawn in the first render, then
+  // replaced by what api.launches answers. Read once, at mount. None = nothing is drawn until the port answers
+  initial?: LaunchesData;
 };
 
 function readKey(k: string): string | null {
@@ -45,8 +50,9 @@ export function LaunchBar({
   refreshEvery = 15_000,
   compact = false,
   launcherIcon,
+  initial,
 }: LaunchBarProps) {
-  const { data, error, reload } = useFetch<LaunchesData>(() => api.launches(slug), [api, slug]);
+  const { data, error, reload } = useFetch<LaunchesData>(() => api.launches(slug), [api, slug], initial);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [choice, setChoice] = useState<Record<string, string>>({});

@@ -840,6 +840,18 @@
   height: 16px;
   stroke-width: 2.4;
 }
+/* a list's menu button under a finger: drawn 24 × 22px, it answers on 32 × 32px on a touch screen, through a box of its
+   own that paints nothing — inside its list's padding and short of the count beside it (a mouse keeps the exact box) */
+@media (pointer: coarse) {
+  .ak-root .kb-menu-btn {
+    position: relative;
+  }
+  .ak-root .kb-menu-btn::after {
+    content: "";
+    position: absolute;
+    inset: -5px -4px;
+  }
+}
 .ak-root .kb-menu {
   position: absolute;
   z-index: 5;
