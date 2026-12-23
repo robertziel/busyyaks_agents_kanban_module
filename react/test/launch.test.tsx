@@ -1,6 +1,6 @@
 // The LaunchBar over a fake LaunchApi: a pill per type with the type's launchers, the cap line, a greyed pill with
 // the cap it hits, a launch through the port, and the server's refusal shown verbatim.
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { LaunchBar, type LaunchApi } from "../src";
 import type { Concurrency, LaunchesData, LaunchResult } from "../src/types";
@@ -111,6 +111,53 @@ describe("LaunchBar", () => {
     expect(screen.getByRole("button", { name: "Plain" })).toBeEnabled();
     expect(screen.getByLabelText("Launch launcher")).toBeInTheDocument();
     expect(screen.queryByLabelText("Plain launcher")).toBeNull();
+  });
+
+  // A host whose page already holds the launches (busyyaks: they come with its projects) still got one empty frame:
+  // `launches` is a promise even when it resolves at once, so the bar drew nothing, then its pills — and the table
+  // row it sits in changed size under the reader (a layout shift of up to 0.17 on a phone). `initial` is that data.
+  it("draws `initial` in its first render, before the port answers; then what the port answers", async () => {
+    let answer!: (d: LaunchesData) => void;
+    const api: LaunchApi = {
+      launches: () => new Promise<LaunchesData>((resolve) => (answer = resolve)),
+      launch: () => Promise.reject(new Error("not launched in this test")),
+    };
+    render(<LaunchBar api={api} slug="g/r" refreshEvery={0} initial={data(1)} />);
+    // no wait: the port has not answered
+    expect(lead()).toBeEnabled();
+    expect(screen.getByText("1 / 3 running")).toBeInTheDocument();
+    expect(screen.getByLabelText("Launch launcher")).toBeInTheDocument();
+    await act(async () => {
+      answer(data(2));
+      await Promise.resolve();
+    });
+    expect(screen.getByText("2 / 3 running")).toBeInTheDocument();
+    expect(screen.queryByText("1 / 3 running")).toBeNull();
+  });
+
+  it("without `initial` it draws nothing until the port answers", async () => {
+    let answer!: (d: LaunchesData) => void;
+    const api: LaunchApi = {
+      launches: () => new Promise<LaunchesData>((resolve) => (answer = resolve)),
+      launch: () => Promise.reject(new Error("not launched in this test")),
+    };
+    const { container } = render(<LaunchBar api={api} slug="g/r" refreshEvery={0} />);
+    expect(container).toBeEmptyDOMElement();
+    await act(async () => {
+      answer(data(1));
+      await Promise.resolve();
+    });
+    expect(screen.getByText("1 / 3 running")).toBeInTheDocument();
+  });
+
+  it("a port that fails says so in place of `initial`: the host's copy is not presented as the engine's answer", async () => {
+    const api: LaunchApi = {
+      launches: () => Promise.reject(new Error("launcher unreachable")),
+      launch: () => Promise.reject(new Error("not launched in this test")),
+    };
+    render(<LaunchBar api={api} slug="g/r" refreshEvery={0} initial={data(1)} />);
+    expect(await screen.findByText(/launcher unreachable/)).toBeInTheDocument();
+    expect(screen.queryByText("1 / 3 running")).toBeNull();
   });
 
   // the host's mark for each launcher's harness — in the menu half beside each option and the

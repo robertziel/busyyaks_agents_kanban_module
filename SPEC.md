@@ -598,9 +598,10 @@ its `to`, who / when + "Withdraw approval" (a small button apart from where Appr
 **Force · skip CI** button (`kb-force-btn`: a dashed warning-hue pill with a skip icon, never green; `forceTitle`) sends
 `approve(id, true, true)` — no confirm on the Force itself: the approval can be withdrawn (after its confirm) and the agent is told to wait for green CI;
 at that gate the Approve button, the step's own transition and "comment & <step>" ALWAYS send `when_green: true` (`whenGreen`; the view can be a minute old, so no refusal for a running CI reaches the operator), the label reads "Approve once CI passes" while the card's `gate_waits_ci` is true, and a stored approval (`approve_when_green`) replaces the button with "Approved by X · time: goes through once CI passes", the hold beneath and a Cancel button (`approve(id, false)`), Force still beside it, plus a `kb-stored` chip on the tile; unapproved in a `to` that is a gate, the same button approving in place ("the card stays in <to>"; `lib/workflow.ts` `stepAt` / `approveLabel` / `approveTitle` / `approvedNext`). A collapsed list is a drop target: a card dropped on its strip lands at the bottom of that column. **Column modes** (`lib/fold.ts`): a three-icon switch in the board header, per viewer (localStorage `kb-fold-mode`, every board): **all open** (every column open; a list menu's Collapse folds one, kept per board in `kb-collapsed:<slug>`) · **open on click** (a column of a `quiet` type starts as a strip; a click opens it, Collapse folds any; kept per board in `kb-fold:<slug>` `{column: folded}`, nothing stored = the type's default) · **one at a time** (one column open, every other a strip; opening a strip folds the open one; kept per board in `kb-open:<slug>`, nothing stored = the first column that is not `quiet`). Each icon says its mode on hover and as its description (`aria-describedby`); storage refused = the modes still switch for the visit; a stored `kb-fold-mode` that is none of the three is never read as one: no mode is pressed, the header says the stored value is not a mode, nothing folds and the list menu's Collapse is off until the viewer picks one. A folded list shows its cards as tiles (status colour, `#N`, the assignee's face, the owner's status on one line ending in "…" when longer than the tile); a click opens its list (in the mode's own way) and brings that card into view, focused and lit. A list that opens from a strip grows into place and one that folds narrows into its strip (240 ms, a scale + fade; none under reduced motion). `view` = `{card, panel, archived}` — the host keeps it
-(e.g. `?card=&panel=&archived=`). `KanbanApi` (react/src/api.ts) is the full list of calls. `<LaunchBar api slug onLaunched? compact? />` renders one split pill
+(e.g. `?card=&panel=&archived=`). `KanbanApi` (react/src/api.ts) is the full list of calls. `<LaunchBar api slug onLaunched? compact? initial? />` renders one split pill
 per agent type (the type's launchers in its menu) and `running / cap` from `Api#launches`; a pill is greyed with the cap
-it hits (`lib/launch.ts`), the server's 422 shown verbatim. No `innerHTML` except `Html` injecting the server's `*_html`. Styles: `kanban.css` (required) + `base.css` (the `.btn/.tag/.flash/…`
+it hits (`lib/launch.ts`), the server's 422 shown verbatim. It draws nothing until the port answers — unless the host hands
+in the `LaunchesData` it already holds as `initial`: that is drawn in the first render, then replaced by the port's answer. No `innerHTML` except `Html` injecting the server's `*_html`. Styles: `kanban.css` (required) + `base.css` (the `.btn/.tag/.flash/…`
 primitives, for a host without its own).
 
 ## 7. Invariants (break one and a suite fails)
@@ -632,6 +633,19 @@ primitives, for a host without its own).
 ## 9. Breaking changes for hosts (config / API)
 
 Newest first; a heading names the `Schema::VERSION` step when the change brought one.
+
+### No schema step — the launch bar's first frame, a list's menu button under a finger (React only)
+
+- New optional `<LaunchBar initial>`: the `LaunchesData` the host already holds for the slug (busyyaks: the launches
+  come with its projects page). The bar draws it in its first render and replaces it with what `LaunchApi#launches`
+  answers; read once, at mount. Without it the bar draws nothing until the port answers, as before — a port is a promise
+  even when it resolves at once, so that was one empty frame, and the row holding the bar changed size when the pills
+  arrived. A port that fails still shows its error in place of the pills (the host's copy is never presented as the
+  engine's answer). `useFetch(fn, deps, initial?)` is the same seed for any resource: `data` from the first render,
+  `loading` false.
+- On a touch screen (`pointer: coarse`) a list's `⋯` button (`kb-menu-btn`, drawn 24 × 22 px) answers on 32 × 32 px,
+  through an `::after` that paints nothing and stays inside the list's own padding. A mouse keeps the exact box. Nothing
+  for a host to do.
 
 ### Schema v24 — a stored approval: "approve once CI is green"
 
