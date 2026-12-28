@@ -10,6 +10,10 @@ All notable changes to busyyaks_agents_kanban_module are recorded here. The form
 
 - `agy` launch kind (`AgentsKanban::Launch::Agy`): launches Antigravity CLI with `--model` and `-i <prompt>`, reserving `--model`, `-i`, `--prompt-interactive`, `-p`, `--print`, and `--prompt` from custom `args`.
 
+### Fixed
+
+- Updated `simplecov` to 1.4.0 (fixes GHSA-22cm-mw22-5p4v, GHSA-4cj5-hmwx-r888, GHSA-v34c-wjr3-v6v9) and accepted RFC 6750 bearer token characters (`.`, `-`, `+`, `/`, `=`, `~`) in `scripts/ci/lib/github-api.sh` so GitHub Actions tokens pass token validation.
+
 ## [0.6.0] - 2026-12-24
 
 Together with [busyyaks](https://github.com/robertziel/busyyaks) 0.6.0 (the two always carry the same version).
