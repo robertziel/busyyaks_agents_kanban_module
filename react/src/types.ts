@@ -14,7 +14,7 @@ export type HostConfig = {
   launchers: {
     key: string;
     label: string;
-    kind: "claude_code" | "hermes" | "codex" | "pi" | "opencode";
+    kind: "claude_code" | "hermes" | "codex" | "pi" | "opencode" | "agy";
     command: string;
     args: string[];
     via_shell: boolean;

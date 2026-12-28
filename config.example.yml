@@ -34,6 +34,8 @@ attachment_url_prefix: /api/attachments
 #                control; args may not set --model
 #   opencode     OpenCode: `<command> <args> [--prompt <prompt>]`; its TUI has no model flag: the host passes the model
 #                in its per-run config; no remote control; args may set none of -m/--model/--prompt
+#   agy          Antigravity CLI: `<command> <args> [--model M] [-i <prompt>]`; no remote control; args may set none
+#                of --model/-i/--prompt-interactive/-p/--print/--prompt
 # WHAT is typed after the start and which model runs belong to the agent type below.
 # This example runs plain `claude` in Claude Code's default permission mode: every tool call the agent's settings
 # do not allow stops on a permission prompt, which the board turns into a question for the operator

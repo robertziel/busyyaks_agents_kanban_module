@@ -4,6 +4,12 @@ All notable changes to busyyaks_agents_kanban_module are recorded here. The form
 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `agy` launch kind (`AgentsKanban::Launch::Agy`): launches Antigravity CLI with `--model` and `-i <prompt>`, reserving `--model`, `-i`, `--prompt-interactive`, `-p`, `--print`, and `--prompt` from custom `args`.
+
 ## [0.6.0] - 2026-12-24
 
 Together with [busyyaks](https://github.com/robertziel/busyyaks) 0.6.0 (the two always carry the same version).

@@ -149,9 +149,9 @@ class HostConfigTest < Minitest::Test
                  bad.(->(r) { r["launchers"][0]["args"] = ["--model", "x"] }))
     assert_match(/must not set --model=x/, bad.(->(r) { r["launchers"][0]["args"] = ["--model=x"] }))
     # kind: the CLI family, required, one of Launch::KINDS — no default
-    assert_match(/launchers\[fullclaude\].kind must be one of claude_code, hermes, codex, pi, opencode \(got nil\)/,
+    assert_match(/launchers\[fullclaude\].kind must be one of claude_code, hermes, codex, pi, opencode, agy \(got nil\)/,
                  bad.(->(r) { r["launchers"][0]["kind"] = nil }))
-    assert_match(/kind must be one of claude_code, hermes, codex, pi, opencode \(got "gemini"\)/,
+    assert_match(/kind must be one of claude_code, hermes, codex, pi, opencode, agy \(got "gemini"\)/,
                  bad.(->(r) { r["launchers"][0]["kind"] = "gemini" }))
     hermes = ->(args) { ->(r) { r["launchers"][0].merge!("kind" => "hermes", "args" => args) } }
     assert_match(/must not set -q: Launch sets -m \(the agent type's model\) and -q \(the prompt\)/,
@@ -405,6 +405,31 @@ class HostConfigTest < Minitest::Test
     refute l.kind(cfg, "fullclaude").model_by_host?
     plan = l.plan(cfg, type: "plain", launcher: "oc", session: "s1", slug: "g/r")
     assert_equal ["opencode", false, "anthropic/claude-sonnet-5-5"], plan.values_at(:kind, :remote_control, :model)
+  end
+
+  # kind agy (Antigravity CLI): --model M and -i <prompt> (interactive initial prompt); no session-named remote
+  # control; neither flag (nor its print / prompt aliases) may come from args or extra
+  def test_an_agy_launcher_passes_model_and_interactive_prompt
+    r = raw
+    r["launchers"] << { "key" => "agy", "label" => "agy", "kind" => "agy", "command" => "agy", "args" => [],
+                        "via_shell" => false, }
+    plain = r["agent_types"].find { |t| t["key"] == "plain" }
+    plain["launchers"] += %w[agy]
+    plain["model"] = { "fullclaude" => nil, "localclaude" => nil, "agy" => "gemini-4-neon-high" }
+    cfg = C.new(r)
+    l = AgentsKanban::Launch
+    assert_equal ["agy", "--model", "gemini-4-neon-high", "--no-server", "-i", "/x hi"],
+                 l.argv(cfg, type: "plain", launcher: "agy", session: "s1", extra: ["--no-server"], prompt: "/x hi")
+    assert_equal %w[agy --model gemini-4-neon-high], l.argv(cfg, type: "plain", launcher: "agy", session: "s1")
+    [%w[--model x], %w[--model=x], %w[-i x], %w[-ix], %w[--prompt-interactive x], %w[-p x], %w[--print x],
+     %w[--prompt x],].each do |extra|
+      e = assert_raises(AgentsKanban::Invalid) { l.argv(cfg, type: "plain", launcher: "agy", session: "s1", extra: extra) }
+      assert_match(/extra must not set #{Regexp.escape(extra.first)}/, e.message)
+    end
+    refute l.kind(cfg, "agy").remote_control?
+    refute l.kind(cfg, "agy").model_by_host?
+    plan = l.plan(cfg, type: "plain", launcher: "agy", session: "s1", slug: "g/r")
+    assert_equal ["agy", false, "gemini-4-neon-high"], plan.values_at(:kind, :remote_control, :model)
   end
 
   # The plan a host starts a session from, and the template rendering that never lets a {placeholder} through.

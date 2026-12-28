@@ -121,7 +121,21 @@ module AgentsKanban
       end
     end
 
-    KINDS = [ClaudeCode.new, Hermes.new, Codex.new, Pi.new, OpenCode.new].to_h { |k| [k.key, k] }.freeze
+    # Antigravity CLI (`agy`): `<command> <args> [--model M] <extra> [-i <prompt>]` — `-i` (`--prompt-interactive`)
+    # seeds the interactive session with the prompt as its first turn and stays in the session. No session-named remote
+    # control (`agy --remote-control` is a boolean flag, not a per-session name): the host checks the pane runs the
+    # command.
+    class Agy < Kind
+      def initialize = super("agy", model_flags: ["--model"],
+                                    prompt_flags: ["-i", "--prompt-interactive", "-p", "--print", "--prompt"],
+                                    reserved_why: "Launch sets --model (the agent type's model) and -i (the prompt)")
+
+      def words(base, model:, extra:, prompt:, **)
+        [*base, *(model ? ["--model", model] : []), *extra, *(prompt ? ["-i", prompt] : [])]
+      end
+    end
+
+    KINDS = [ClaudeCode.new, Hermes.new, Codex.new, Pi.new, OpenCode.new, Agy.new].to_h { |k| [k.key, k] }.freeze
 
     module_function
 
