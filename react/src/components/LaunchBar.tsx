@@ -19,7 +19,7 @@ export type LaunchBarProps = {
   className?: string;
   refreshEvery?: number; // ms; 0 = never
   compact?: boolean; // small "＋ Type" buttons for a host that puts the bar inside another section
-  // the host's mark for a launcher's kind (its harness: claude_code, hermes, codex, pi, opencode, …), drawn before
+  // the host's mark for a launcher's kind (its harness: claude_code, hermes, codex, pi, opencode, agy, …), drawn before
   // the launcher's label in the pill and its menu; none = the label alone
   launcherIcon?: (kind: string) => ReactNode;
   // the launches the host already holds for this slug (they came with its page): drawn in the first render, then
