@@ -118,6 +118,15 @@ class CiGithubTest < Minitest::Test
     refute_path_exists File.join(@dir, "curl-argv"), "GitHub was called with a bad token"
   end
 
+  def test_a_github_actions_bearer_token_with_dots_and_hyphens_is_accepted
+    tok = "v1.abc-DEF_012.345+678/9=="
+    out, _e, status = run_github("default-branch", body: JSON.pretty_generate(REPO), token: tok)
+
+    assert_predicate status, :success?
+    assert_equal "local\n", out
+    assert_equal "Authorization: Bearer #{tok}", header
+  end
+
   def test_status_posts_the_payload_as_json
     out, _e, status = run_github("status", "success", %(Gates "passed" — 100 %), body: "{}", code: 201)
 
