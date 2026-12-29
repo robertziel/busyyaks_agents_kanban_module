@@ -12,6 +12,8 @@ All notable changes to busyyaks_agents_kanban_module are recorded here. The form
 
 ### Fixed
 
+- Launch works at once after a session died on its own (or right after a stop): it is no longer refused as already registered or running. The same type launched again under its name takes over its cards where they are (a lead has them all again); a worker spawned under a dead worker's name gets its own card, the others go back to the lead. The operator's comments it never got are relayed, a comment some session already received is not sent again. A start that fails leaves the cards it took over as they were. `kanban_spawn` for a card whose worker died works at once. A card released from a dead session (the watchdog too) keeps its unheard comments for the next owner.
+- A launch that started the session answers 201 even when the live list cannot be read right after (`concurrency: null` with `sessions_error`), no longer a 503.
 - Updated `simplecov` to 1.4.0 (fixes GHSA-22cm-mw22-5p4v, GHSA-4cj5-hmwx-r888, GHSA-v34c-wjr3-v6v9) and accepted RFC 6750 bearer token characters (`.`, `-`, `+`, `/`, `=`, `~`) in `scripts/ci/lib/github-api.sh` so GitHub Actions tokens pass token validation.
 
 ## [0.6.0] - 2026-12-24

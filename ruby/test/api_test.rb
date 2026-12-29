@@ -402,6 +402,7 @@ class ApiTest < Minitest::Test
     assert_match(/\{dir\}/, st[:prompt_template])
     assert_equal [nil, "g_r_teamlead_1"], kb.card(a).values_at(:assignee, :owner_session), "card 612: no lead assignee"
     # the second lead for the board is refused by the type's per-project cap; nothing started
+    live << "g_r_teamlead_1" # it runs: a started session missing from the live list would be ended as dead
     s, j = api.launch("g/r", { "type" => "lead", "launcher" => "localclaude" }, by: "op")
     assert_equal 422, s
     assert_match(%r{1/1 lead session already runs for g/r}, j[:error])

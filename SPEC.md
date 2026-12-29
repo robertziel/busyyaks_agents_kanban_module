@@ -469,9 +469,30 @@ host's own ledger records each run. Prefix `""` = the unprefixed table names (a 
   registering ADOPTS the board's ownerless live cards in the type's `takes` columns (owner = the session, assignee =
   its agent name, logged, the operator's undelivered comments relayed); `sessions_sync(live, grace:)` ends a
   registration not in a fresh live list once it is older than `grace`; running = open AND (live OR younger than
-  `grace`); `launch_check!` refuses in this order: `concurrency.max_sessions`, the type's `max`, its `max_per_project`;
-  the watchdog ends the registration of a session whose cards it releases; a failed start ends the registration and
-  releases what it adopted (`release_session_cards`).
+  `grace`); `launch_check!` refuses in this order: `concurrency.max_sessions`, the type's `max`, its `max_per_project`.
+  A launch waits for no pass: `Team#start` reads the open registrations that were seen up once (`last_seen_at`, set when
+  the host's start answers) or are older than `grace`, then the live list, and ends those not in it (`end_gone`; a
+  session still starting within the grace is never ended, a sessions port that raises ends nothing). The name the host
+  then gives is free, so cards it still owns (not archived, not on hold, non-terminal columns) were an ended session's;
+  `register_session(name_free:)` settles them in the registration's transaction, so a refused registration changes none.
+  **A** — no `for_cards`, and the name was last registered with the same project and type: the new registration takes
+  them over where they are (owner and column stay, assignee = its agent, nil for a lead; first in `adopted`, so the
+  prompt lists them). **B** — everything else (a spawn, another type, another project): released exactly as the watchdog
+  does it, `watchdog.from → watchdog.to` included. So a relaunched lead has all its cards again; a worker spawned under
+  a dead worker's name gets its own card only, the others go back to the lead (`adopt_ownerless`). Either way the
+  operator's comments nobody got are not lost: whenever a card is released from a session (the watchdog, this
+  settlement, `kanban_spawn`, a failed start's adopted cards), a comment held by a `pending` or `failed` ping of that
+  session and by no `sent` ping on the card, to any session, is marked undelivered and relayed to the next owner (a ping
+  sent before the comment was written never counts as carrying it). A pending ping of a card taken over stays and
+  reaches the new session. `kanban_register` does none of this: its session is alive; the watchdog ends the registration
+  of a session whose cards it releases; a failed start ends the registration and releases what it adopted, while the
+  cards the name held before the launch stay with it — those it took over back to their socket, assignee and
+  `owner_missing_since`, their pending pings left pending — so the next launch takes them over, or the watchdog releases
+  them after its grace (`give_back`). `kanban_spawn` waits for no pass either: for a card another session owns it
+  reconciles the same way (`Store#reconcile`), and an owner that was registered, has no open registration left and is
+  not live loses THIS card as the watchdog takes it (`release_dead_owner`, move included, its unheard comments relayed
+  to the new worker) before the normal checks; a live or still starting owner, and one the board never registered, are
+  refused. A spawn refused after that (a cap, a failed start) leaves the card released.
 - A card an agent creates is owned by its session — unless the session's type caps its cards
   (`agent_types[].max_cards`) and it owns that many open ones: then the card is created ownerless, assignee nil
   (`created_by` stays; the log says why) and the lead dispatches it like any ownerless card — filing cards is not
@@ -559,7 +580,8 @@ launchers: [{key,label,model}], model, takes, max, max_per_project, prompt, runn
 running, free, sessions, types} | null, sessions_error}` (`follows` = the running lead a type `under` one runs under; null
 with `under` set = no lead runs: the bar greys it); `Api#launch(slug, {type, launcher?}, by:)` → `Team#start` → 201
 `{session, type, launcher, agent, lead (the lead session it runs under | null), adopted: [card], result (the host's),
-concurrency}` · 422 refused (the cap, an unknown type) · 503 the
+concurrency, sessions_error}` (a live list that cannot be read after the start: `concurrency: null` and
+`sessions_error`, the answer stays 201) · 422 refused (the cap, an unknown type) · 503 the
 port unreachable; `Api#sessions` → `{concurrency, registered, ended, sessions_error}`. Every refusal: `{error}` with 404 / 413 / 422 / 503.
 
 ## 6. React

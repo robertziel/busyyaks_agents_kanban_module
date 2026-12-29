@@ -522,7 +522,8 @@ module AgentsKanban
                      "the board's lead does, with this. type: #{under.map { |t| "#{t.key} (under #{t.under})" }.join(', ')}. " \
                      "tmux_session: YOUR (the lead's) tmux session — the host checks it is the board's lead it " \
                      "started from the Launch bar (you handle no key); any other session is refused. The " \
-                     "card must be ownerless or owned by you; the new session owns it from the start (its prompt " \
+                     "card must be ownerless, owned by you, or owned by a session that died (released first, as " \
+                     "the watchdog does); the new session owns it from the start (its prompt " \
                      "names it), runs your launcher, and is registered under you. Refused beyond the caps (with who " \
                      "runs). A card on a SUB-BOARD (kanban_split) is spawned for like any card of " \
                      "the project: its lead only (root project = the lead's project). → {session, agent, launcher, card}.",
@@ -766,6 +767,7 @@ module AgentsKanban
       @store.parked_work!(@store.board_of(c[:project_slug]), c, "spawns for") # before the host is asked
       t = @config.agent_type(str!(a, "type"))
       raise Invalid, "agent type #{t.key} is not under #{lead[:type_key]}" unless t.under == lead[:type_key]
+      c = freed_of_a_dead_owner(c, session)
       unless c[:owner_session].nil? || c[:owner_session] == session
         raise Denied, "card ##{c[:id]} is owned by #{c[:owner_session]} — a lead spawns only for its own or ownerless cards"
       end
@@ -778,6 +780,16 @@ module AgentsKanban
            card: row(@store.card(c[:id])).slice(:id, :title, :column, :column_label, :url))
     rescue Delivery::Unavailable, Delivery::Refused => e
       raise Invalid, "the host could not start the session: #{e.message}"
+    end
+
+    # The card kanban_spawn asks for, released first when another session owns it and that one died (Store#reconcile,
+    # Store#release_dead_owner): no notifier or watchdog pass is waited for.
+    def freed_of_a_dead_owner(c, lead_session)
+      return c if c[:owner_session].nil? || c[:owner_session] == lead_session
+
+      live = @store.reconcile(-> { live_sessions! }, grace: @grace)
+      @store.release_dead_owner(c[:id], live: live)
+      @store.card!(c[:id])
     end
 
     # The lead registration `session` is, as the host vouches (a guard, not authentication): the launcher's port gives

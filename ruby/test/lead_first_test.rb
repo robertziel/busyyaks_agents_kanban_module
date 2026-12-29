@@ -545,4 +545,553 @@ class LeadFirstTest < Minitest::Test
     _, b = @api.board("g/r")
     assert_equal [now, nil], b[:lead][:ended].values_at(:session, :old_name), "today's name (the host's suffix too)"
   end
+
+  # ── Launch again after a session died ─────────────────────────────────────────────────────────
+
+  def api(grace:, sessions: -> { @live })
+    AgentsKanban::Api.new(store: kb, attachments: nil, markdown: md, projects: ->(s) { @projects[s] },
+                          sessions: sessions, launcher: @l, grace: grace)
+  end
+
+  # The lead started under one fixed name (the host gives a free name again) → [status, body]
+  def launch_tl(grace: 0, sessions: -> { @live }, slug: "g/r")
+    @l.fixed_name = "tl_g_r"
+    api(grace: grace, sessions: sessions).launch(slug, { "type" => "lead", "launcher" => "localclaude" }, by: "op")
+  end
+
+  def end_reasons(session) = kb.sessions_t.where(session: session).order(:id).select_map(:end_reason)
+
+  def test_a_dead_lead_is_launched_again_under_its_name_with_no_notifier_pass_between
+    assert_equal 201, launch_tl[0] # it dies at once: never in @live
+    @now += 120
+    s, j = launch_tl(grace: 60)
+    assert_equal [201, "tl_g_r"], [s, j[:session]], j.inspect
+    assert_equal [AgentsKanban::Store::GONE, nil], end_reasons("tl_g_r")
+  end
+
+  def test_a_lead_that_died_within_the_grace_after_its_start_is_launched_again
+    assert_equal 201, launch_tl(grace: 60)[0]
+    @now += 5
+    s, j = launch_tl(grace: 60)
+    assert_equal 201, s, j.inspect
+    assert_equal [AgentsKanban::Store::GONE, nil], end_reasons("tl_g_r")
+  end
+
+  def test_a_launch_that_started_answers_201_when_the_live_list_cannot_be_read_afterwards
+    reads = 0
+    sessions = lambda do
+      (reads += 1) > 1 ? raise(AgentsKanban::Delivery::Unavailable, "launcher socket gone") : []
+    end
+    s, j = launch_tl(sessions: sessions)
+    assert_equal [201, "tl_g_r", nil, "launcher socket gone"],
+                 [s, j[:session], j[:concurrency], j[:sessions_error]], j.inspect
+    assert_equal 1, @l.started.size
+  end
+
+  def test_a_session_still_starting_is_neither_ended_nor_released
+    id = kb.create(slug: "g/r", title: "x", by: "op", column: "todo")
+    kb.register_session(session: "tl_g_r", project: "g/r", type: "lead", launcher: "localclaude", by: "op")
+    s, j = launch_tl(grace: 60)
+    assert_equal 422, s
+    assert_match(/1 lead session already runs for g\/r/, j[:error])
+    assert_equal [nil], end_reasons("tl_g_r")
+    assert_equal "tl_g_r", kb.card(id)[:owner_session]
+    assert_empty @l.started
+  end
+
+  def test_a_name_another_launch_is_starting_keeps_its_cards
+    id = kb.create(slug: "g/r", title: "x", by: "op", column: "todo")
+    kb.register_session(session: "tl_g_r", project: "g/r", type: "lead", launcher: "localclaude", by: "op")
+    @l.fixed_name = "tl_g_r"
+    s, j = api(grace: 60).launch("g/r", { "type" => "plain", "launcher" => "fullclaude" }, by: "op")
+    assert_equal 422, s
+    assert_match(/\Asession tl_g_r is already registered as lead for g\/r/, j[:error])
+    assert_equal "tl_g_r", kb.card(id)[:owner_session]
+  end
+
+  def test_a_start_that_finishes_after_the_registrations_were_read_is_not_ended
+    kb.register_session(session: "tl_g_r", project: "g/r", type: "lead", launcher: "localclaude", by: "op")
+    late = lambda do
+      kb.session_started("tl_g_r") # the other launch's start answers while this one asks the host for its list
+      []
+    end
+    s, = launch_tl(grace: 60, sessions: late)
+    assert_equal 422, s
+    assert_equal [nil], end_reasons("tl_g_r")
+  end
+
+  def test_a_running_lead_is_still_refused
+    assert_equal 201, launch_tl[0]
+    @live << "tl_g_r"
+    @now += 120
+    s, j = launch_tl(grace: 60)
+    assert_equal 422, s
+    assert_match(/1 lead session already runs for g\/r/, j[:error])
+    assert_equal [nil], end_reasons("tl_g_r")
+  end
+
+  # The dead lead owned: a queued card, a finished one, a held one; the operator commented on the first after it died.
+  def dead_lead_with_cards
+    ids = %w[open done held].map { |t| kb.create(slug: "g/r", title: t, by: "op", column: "todo") }
+    assert_equal 201, launch_tl[0]
+    kb.cards.where(id: ids[1]).update(column: "merged")
+    kb.hold(ids[2], by: "op")
+    kb.cards.where(id: ids[2]).update(owner_session: "tl_g_r")
+    @now += 2
+    kb.comment(ids[0], body: "use the blue one", author: "op", operator: true)
+    [ids, kb.card(ids[2])]
+  end
+
+  def assert_cards_taken_again(ids, on_hold, answer)
+    open, done, held = ids
+    status, j = answer
+    assert_equal 201, status, j.inspect
+    assert_equal [open], j[:adopted].map { |c| c[:id] }
+    assert_equal "##{open}", @l.started.last[:vars][:cards]
+    assert_equal(%w[tl_g_r tl_g_r], [open, done].map { |id| kb.card(id)[:owner_session] })
+    assert_equal on_hold, kb.card(held)
+    relayed = kb.pings(open).select { |p| p[:status] == "pending" }.map { |p| p[:text] }.join
+    assert_equal 1, relayed.scan("use the blue one").size, "the operator's words reach the new session, once"
+  end
+
+  def test_a_relaunch_after_a_death_takes_the_dead_leads_cards_again
+    ids, on_hold = dead_lead_with_cards
+    @now += 120
+    assert_cards_taken_again(ids, on_hold, launch_tl(grace: 60))
+    assert_match(/taken over by claude-tl_g_r /, kb.activity(ids[0]).map { |e| e[:body] }.join("\n"))
+  end
+
+  def test_a_relaunch_right_after_a_stop_takes_the_stopped_leads_cards_again
+    ids, on_hold = dead_lead_with_cards
+    kb.end_session("tl_g_r", reason: AgentsKanban::Store::OPERATOR_STOP, by: "op")
+    assert_cards_taken_again(ids, on_hold, launch_tl(grace: 60))
+  end
+
+  def test_a_comment_the_dead_session_never_got_is_relayed_after_its_ping_failed
+    ids, on_hold = dead_lead_with_cards
+    ping = kb.pings(ids[0]).find { |p| p[:text].include?("use the blue one") }
+    kb.ping_result(ping, "failed", error: "no such session")
+    @now += 120
+    assert_cards_taken_again(ids, on_hold, launch_tl(grace: 60))
+  end
+
+  def test_a_card_with_no_owner_socket_is_taken_again_too
+    id = kb.create(slug: "g/r", title: "x", by: "op", column: "todo")
+    assert_equal 201, launch_tl[0]
+    kb.cards.where(id: id).update(owner_socket: nil) # read as "default" wherever the engine reads it
+    @now += 120
+    s, j = launch_tl(grace: 60)
+    assert_equal [201, [id]], [s, j[:adopted]&.map { |c| c[:id] }], j.inspect
+  end
+
+  def test_a_dead_worker_ends_once_and_its_lead_hears_it_once
+    lead, = lead!
+    id = kb.create(slug: "g/r", title: "w", by: "op", column: "todo")
+    kb.adopt_ownerless(live: @live.to_set)
+    worker = spawn(id, lead).fetch("session")
+    @now += 5
+    s, j = launch_tl(slug: "o/other") # reads the live list: the worker is not in it
+    assert_equal 201, s, j.inspect
+    assert_equal [AgentsKanban::Store::GONE], end_reasons(worker)
+    kb.sessions_sync([*@live, "tl_g_r"].to_set, grace: 0)
+    told = kb.pings(id).select { |p| p[:session] == lead }.map { |p| p[:text] }.join
+    assert_equal 1, told.scan("Your worker #{worker} ended").size, told
+  end
+
+  def test_a_sessions_port_that_is_down_ends_nothing
+    assert_equal 201, launch_tl[0]
+    @now += 120
+    down = -> { raise AgentsKanban::Delivery::Unavailable, "no launcher" }
+    s, j = launch_tl(grace: 60, sessions: down)
+    assert_equal [503, "no launcher"], [s, j[:error]]
+    assert_equal [nil], end_reasons("tl_g_r")
+  end
+
+  # ── what a relaunch takes over, and what it releases ──────────────────────────────────────────
+
+  def owned(column, session: "tl_g_r", title: column)
+    id = kb.create(slug: "g/r", title: title, by: "op", column: "todo")
+    kb.cards.where(id: id).update(column: column, owner_session: session, owner_socket: "default")
+    id
+  end
+
+  def test_a_plain_session_relaunched_keeps_its_card_in_progress
+    @l.fixed_name = "tl_g_r"
+    body = { "type" => "plain", "launcher" => "fullclaude" }
+    assert_equal 201, api(grace: 0).launch("g/r", body, by: "op")[0]
+    id = owned("doing")
+    @now += 120
+    s, j = api(grace: 60).launch("g/r", body, by: "op")
+    assert_equal [201, [id]], [s, j[:adopted]&.map { |c| c[:id] }], j.inspect
+    assert_equal ["doing", "tl_g_r", j[:agent]], kb.card(id).values_at(:column, :owner_session, :assignee)
+  end
+
+  def test_a_lead_relaunched_keeps_a_gate_card_and_a_parked_card_where_they_are
+    assert_equal 201, launch_tl[0]
+    ids = [owned("human_check"), owned("backlog")]
+    @now += 120
+    s, j = launch_tl(grace: 60)
+    assert_equal [201, ids], [s, j[:adopted].map { |c| c[:id] }.sort], j.inspect
+    assert_equal([["human_check", "tl_g_r", nil], ["backlog", "tl_g_r", nil]],
+                 ids.map { |id| kb.card(id).values_at(:column, :owner_session, :assignee) })
+  end
+
+  # The lead runs; its worker w1 held card B in progress (the operator commented on it) and died.
+  def dead_worker_with_b
+    lead, = lead!
+    a, b = %w[a b].map { |t| kb.create(slug: "g/r", title: t, by: "op", column: "todo") }
+    kb.adopt_ownerless(live: @live.to_set)
+    @l.fixed_name = "w1"
+    spawn(b, lead)
+    kb.cards.where(id: b).update(column: "doing")
+    kb.comment(b, body: "mind the gap", author: "op", operator: true)
+    @now += 120
+    [lead, a, b]
+  end
+
+  def test_a_spawn_under_a_dead_workers_name_releases_its_other_card_as_the_watchdog_does
+    lead, a, b = dead_worker_with_b
+    assert_equal "w1", spawn(a, lead).fetch("session")
+    assert_equal "w1", kb.card(a)[:owner_session]
+    assert_equal ["todo", nil, nil], kb.card(b).values_at(:column, :owner_session, :assignee)
+    said = kb.activity(b).map { |e| e[:body] }.join("\n")
+    assert_match(/session w1 is gone — unassigned worker-w1/, said)
+    assert_match(/In progress → To do \(no owner\)/, said)
+    kb.adopt_ownerless(live: [*@live, "w1"].to_set)
+    assert_equal lead, kb.card(b)[:owner_session]
+    to_lead = kb.pings(b).select { |p| p[:session] == lead && p[:status] == "pending" }.map { |p| p[:text] }.join
+    assert_match(/mind the gap/, to_lead)
+  end
+
+  def test_a_registration_that_raises_changes_no_card
+    _, a, b = dead_worker_with_b
+    kb.end_session("w1", reason: AgentsKanban::Store::GONE, by: "op")
+    before = [kb.card(a), kb.card(b), kb.pings(b)]
+    lead = kb.sessions_t.where(type_key: "lead", ended_at: nil).first
+    kb.stub(:cards_t_cas, ->(*, **) { raise AgentsKanban::Denied, "boom" }) do
+      e = assert_raises(StandardError) do # a raise inside a transaction reaches the host wrapped
+        kb.register_session(session: "w1", project: "g/r", type: "worker", launcher: "localclaude", by: "op",
+                            lead_id: lead[:id], for_cards: [a], from_owner: lead[:session], name_free: true)
+      end
+      assert_match(/boom/, e.message)
+    end
+    assert_equal before, [kb.card(a), kb.card(b), kb.pings(b)]
+    assert_nil kb.open_session("w1")
+  end
+
+  def test_a_name_last_used_on_another_board_releases_its_cards_there
+    assert_equal 201, launch_tl[0]
+    id = owned("doing")
+    @now += 120
+    s, j = launch_tl(grace: 60, slug: "o/other")
+    assert_equal [201, []], [s, j[:adopted]], j.inspect
+    assert_equal ["todo", nil], kb.card(id).values_at(:column, :owner_session)
+  end
+
+  def test_the_same_rows_end_and_are_announced_once
+    lead, = lead!
+    id = kb.create(slug: "g/r", title: "w", by: "op", column: "todo")
+    kb.adopt_ownerless(live: @live.to_set)
+    worker = spawn(id, lead).fetch("session")
+    rows = kb.endable_sessions(grace: 0)
+    live = [lead].to_set
+    assert_equal [[worker], []], [kb.end_gone(rows, live), kb.end_gone(rows, live)]
+    told = kb.pings(id).select { |p| p[:session] == lead }.map { |p| p[:text] }.join
+    assert_equal 1, told.scan("Your worker #{worker} ended").size, told
+  end
+
+  # ── kanban_spawn for a card whose worker died ─────────────────────────────────────────────────
+
+  def tools(grace: 0, sessions: -> { @live })
+    AgentsKanban::Tools.new(store: kb, attachments: nil, projects: ->(s) { @projects[s] }, sessions: sessions,
+                            card_url: CARD_URL, grace: grace, launcher: @l)
+  end
+
+  # The lead runs; worker w1 was spawned for the card, holds it in progress and is not in the live list → [lead, card]
+  def card_of_a_worker
+    lead, = lead!
+    id = kb.create(slug: "g/r", title: "w", by: "op", column: "todo")
+    kb.adopt_ownerless(live: @live.to_set)
+    @l.fixed_name = "w1"
+    spawn(id, lead)
+    @l.fixed_name = "w2"
+    kb.cards.where(id: id).update(column: "doing")
+    @now += 120
+    [lead, id]
+  end
+
+  def respawn(id, lead, with: tools)
+    JSON.parse(with.call("kanban_spawn", { "id" => id, "type" => "worker", "tmux_session" => lead,
+                                           "author" => "claude-#{lead}", }))
+  end
+
+  def assert_spawn_changes_nothing(error, match, id, lead, with: tools)
+    before = [kb.card(id), kb.pings(id), kb.activity(id)]
+    e = assert_raises(error) { respawn(id, lead, with: with) }
+    assert_match match, e.message
+    assert_equal before, [kb.card(id), kb.pings(id), kb.activity(id)]
+  end
+
+  def test_kanban_spawn_works_at_once_for_the_card_of_a_dead_worker
+    lead, id = card_of_a_worker
+    cid = say(id, "mind the gap", "failed")
+    assert_equal "w2", respawn(id, lead).fetch("session")
+    assert_equal %w[w2 worker-w2], kb.card(id).values_at(:owner_session, :assignee)
+    said = kb.activity(id).map { |e| e[:body] }.join("\n")
+    assert_match(/session w1 is gone — unassigned worker-w1/, said)
+    assert_match(/In progress → To do \(no owner\)/, said)
+    text = kb.pings(id).select { |p| p[:session] == "w2" }.map { |p| p[:text] }.join
+    assert_equal 1, text.scan("(comment ##{cid})").size, text
+  end
+
+  def test_kanban_spawn_is_refused_while_the_owner_lives
+    lead, id = card_of_a_worker
+    @live << "w1"
+    assert_spawn_changes_nothing(AgentsKanban::Denied, /is owned by w1/, id, lead)
+  end
+
+  def test_kanban_spawn_is_refused_while_the_owner_is_still_starting
+    lead, id = card_of_a_worker
+    kb.sessions_t.where(session: "w1").update(last_seen_at: nil, launched_at: @now)
+    assert_spawn_changes_nothing(AgentsKanban::Denied, /is owned by w1/, id, lead, with: tools(grace: 60))
+  end
+
+  def test_kanban_spawn_leaves_an_owner_the_board_never_registered_to_the_watchdog
+    lead, id = card_of_a_worker
+    kb.cards.where(id: id).update(owner_session: "by_hand")
+    assert_spawn_changes_nothing(AgentsKanban::Denied, /is owned by by_hand/, id, lead)
+  end
+
+  def test_kanban_spawn_with_a_wrong_lead_key_releases_nothing
+    lead, id = card_of_a_worker
+    @l.keys[lead] = "0" * 64
+    assert_spawn_changes_nothing(AgentsKanban::Denied, /./, id, lead)
+    refute_nil kb.open_session("w1")
+  end
+
+  def test_kanban_spawn_releases_nothing_when_the_live_list_cannot_be_read
+    lead, id = card_of_a_worker
+    reads = 0
+    sessions = lambda do
+      (reads += 1) > 1 ? raise(AgentsKanban::Delivery::Unavailable, "launcher socket gone") : @live
+    end
+    assert_spawn_changes_nothing(AgentsKanban::Invalid, /launcher socket gone/, id, lead,
+                                 with: tools(sessions: sessions))
+    refute_nil kb.open_session("w1")
+  end
+
+  # ── a takeover whose start then fails ─────────────────────────────────────────────────────────
+
+  PLAIN = { "type" => "plain", "launcher" => "fullclaude" }.freeze
+
+  def state(id) = kb.card(id).values_at(:column, :owner_session, :owner_socket, :assignee, :owner_missing_since)
+
+  def failed_start
+    @l.fail = true
+    s, j = yield
+    @l.fail = false
+    assert_equal 422, s, j.inspect
+  end
+
+  def test_a_failed_start_gives_a_plain_sessions_card_back_and_the_next_launch_takes_it
+    @l.fixed_name = "tl_g_r"
+    assert_equal 201, api(grace: 0).launch("g/r", PLAIN, by: "op")[0]
+    id = owned("doing")
+    kb.cards.where(id: id).update(assignee: "somebody", owner_missing_since: 7)
+    before = state(id)
+    @now += 120
+    failed_start { api(grace: 60).launch("g/r", PLAIN, by: "op") }
+    assert_equal before, state(id)
+    assert_match(/back with session tl_g_r .*its start failed/, kb.activity(id).map { |e| e[:body] }.join("\n"))
+    s, j = api(grace: 60).launch("g/r", PLAIN, by: "op")
+    assert_equal [201, [id]], [s, j[:adopted].map { |c| c[:id] }], j.inspect
+    assert_equal %w[doing tl_g_r], kb.card(id).values_at(:column, :owner_session)
+  end
+
+  def test_a_failed_start_keeps_a_leads_cards_and_releases_only_what_it_adopted
+    assert_equal 201, launch_tl[0]
+    ids = [owned("human_check"), owned("backlog"), owned("merged")]
+    fresh = kb.create(slug: "g/r", title: "fresh", by: "op", column: "todo")
+    before = ids.map { |id| state(id) }
+    @now += 120
+    failed_start { launch_tl(grace: 60) }
+    assert_equal before, ids.map { |id| state(id) }
+    assert_equal ["todo", nil, nil, nil, nil], state(fresh)
+    s, j = launch_tl(grace: 60)
+    assert_equal [201, [ids[0], ids[1], fresh]], [s, j[:adopted].map { |c| c[:id] }.sort], j.inspect
+  end
+
+  def test_without_a_second_launch_the_watchdog_releases_the_given_back_card_with_its_move
+    @l.fixed_name = "tl_g_r"
+    assert_equal 201, api(grace: 0).launch("g/r", PLAIN, by: "op")[0]
+    id = owned("doing")
+    @now += 120
+    failed_start { api(grace: 60).launch("g/r", PLAIN, by: "op") }
+    2.times do
+      kb.watch_owners(Set.new, grace: 0)
+      @now += 1
+    end
+    assert_equal ["todo", nil, nil, nil, nil], state(id)
+  end
+
+  def test_a_failed_start_leaves_a_pending_ping_whole_for_the_next_session
+    card = card_of_the_dead_lead
+    kb.comment(card, body: "use the blue one", author: "op", operator: true)
+    kb.send(:enqueue_ping, kb.card(card), "acknowledge", "op", "ack")
+    @now += 120
+    failed_start { launch_tl(grace: 60) }
+    relaunch
+    text = kb.pings(card).select { |p| p[:status] == "pending" && p[:session] == "tl_g_r" }.map { |p| p[:text] }.join
+    assert_equal [1, 1], ["use the blue one", "op acknowledged card"].map { |w| text.scan(w).size }, text
+  end
+
+  def test_a_comment_relayed_to_a_newly_adopted_card_survives_the_failed_start
+    card = kb.create(slug: "g/r", title: "x", by: "op", column: "todo")
+    cid = kb.comment(card, body: "before anyone owned it", author: "op", operator: true)
+    failed_start { launch_tl }
+    relaunch
+    assert_equal 1, relays(card).map { |p| p[:text] }.join.scan("(comment ##{cid})").size
+  end
+
+  def test_a_comment_relayed_by_a_failed_start_reaches_the_next_session_once
+    card = card_of_the_dead_lead
+    cid = say(card, "use the blue one", "failed")
+    @now += 120
+    failed_start { launch_tl(grace: 60) }
+    relaunch
+    text = relays(card).map { |p| p[:text] }.join
+    assert_equal 1, text.scan("(comment ##{cid})").size, text
+  end
+
+  def test_a_comment_given_back_reaches_the_adopter_after_the_watchdog
+    card = card_of_the_dead_lead
+    kb.cards.where(id: card).update(column: "doing")
+    cid = say(card, "use the blue one", "failed")
+    @now += 120
+    failed_start { launch_tl(grace: 60) }
+    2.times do
+      kb.watch_owners(Set.new, grace: 0)
+      @now += 1
+    end
+    relaunch
+    assert_equal 1, relays(card).map { |p| p[:text] }.join.scan("(comment ##{cid})").size
+  end
+
+  # ── what counts as never heard ────────────────────────────────────────────────────────────────
+
+  # A dead lead's card; say: the operator's comment, its ping then `sent` or `failed` → the comment's id
+  def card_of_the_dead_lead
+    id = kb.create(slug: "g/r", title: "x", by: "op", column: "todo")
+    assert_equal 201, launch_tl[0]
+    id
+  end
+
+  def say(card, body, ping)
+    cid = kb.comment(card, body: body, author: "op", operator: true)
+    kb.ping_result(kb.pings(card).find { |p| p[:status] == "pending" }, ping, error: ("gone" if ping == "failed"))
+    cid
+  end
+
+  def relays(card) = kb.pings(card).select { |p| p[:status] == "pending" && p[:reason] == "relay" }
+
+  def relaunch
+    @now += 120
+    s, j = launch_tl(grace: 60)
+    assert_equal 201, s, j.inspect
+  end
+
+  def test_a_delivered_comment_is_not_relayed_because_an_unsent_one_contains_it
+    card = card_of_the_dead_lead
+    heard = say(card, "ok", "sent")
+    unheard = say(card, "that is not ok yet", "failed")
+    relaunch
+    text = relays(card).map { |p| p[:text] }.join
+    assert_includes text, "(comment ##{unheard})"
+    refute_includes text, "(comment ##{heard})"
+  end
+
+  def test_a_comment_heard_by_a_relaunched_lead_is_not_sent_to_the_next_one
+    card = card_of_the_dead_lead
+    first = say(card, "FIRST-comment", "failed")
+    relaunch
+    assert_includes relays(card).map { |p| p[:text] }.join, "(comment ##{first})"
+    kb.ping_result(relays(card).fetch(0), "sent")
+    relaunch
+    assert_empty relays(card), "lead 3 gets nothing: lead 2 heard it"
+    go = say(card, "go", "sent")
+    stop = say(card, "please do not go", "failed")
+    relaunch
+    text = relays(card).map { |p| p[:text] }.join
+    assert_includes text, "(comment ##{stop})"
+    [first, go].each { |id| refute_includes text, "(comment ##{id})" }
+  end
+
+  def test_a_comment_another_session_heard_is_not_unheard
+    card = card_of_the_dead_lead
+    cid = say(card, "use the blue one", "failed")
+    lost = kb.pings(card).find { |p| p[:status] == "failed" }
+    kb.pings_t.insert(lost.slice(:card_id, :socket, :reason, :created_at, :done_at)
+                          .merge(session: "g_r_worker_9", status: "sent",
+                                 text: "relayed:\n\nuse the blue one\n— today (comment ##{cid})"))
+    relaunch
+    assert_empty relays(card)
+  end
+
+  def test_a_second_comment_with_the_same_words_is_not_taken_for_the_delivered_one
+    card = card_of_the_dead_lead
+    first = say(card, "yes", "sent")
+    @now += 60
+    second = say(card, "yes", "failed")
+    relaunch
+    text = relays(card).map { |p| p[:text] }.join
+    assert_includes text, "(comment ##{second})"
+    refute_includes text, "(comment ##{first})"
+  end
+
+  # a later comment joins the pending ping that was queued before it existed
+  def test_a_comment_joined_into_an_earlier_ping_counts_as_carried_by_it
+    card = card_of_the_dead_lead
+    kb.comment(card, body: "one", author: "op", operator: true)
+    @now += 60
+    two = say(card, "two", "failed")
+    relaunch
+    assert_includes relays(card).map { |p| p[:text] }.join, "(comment ##{two})"
+    kb.ping_result(relays(card).fetch(0), "sent")
+    kb.comment(card, body: "three", author: "op", operator: true)
+    @now += 60
+    four = say(card, "four", "sent")
+    relaunch
+    refute_includes relays(card).map { |p| p[:text] }.join, "(comment ##{four})"
+  end
+
+  def test_the_watchdogs_release_loses_no_comment
+    card = card_of_the_dead_lead
+    kb.cards.where(id: card).update(column: "doing")
+    cid = say(card, "use the blue one", "failed")
+    2.times do
+      kb.watch_owners(Set.new, grace: 0)
+      @now += 1
+    end
+    relaunch
+    assert_equal 1, relays(card).map { |p| p[:text] }.join.scan("(comment ##{cid})").size
+  end
+
+  def test_an_unsent_comment_longer_than_a_ping_holds_is_relayed
+    card = card_of_the_dead_lead
+    long = say(card, "x" * (AgentsKanban::Store::PING_BODY + 50), "failed")
+    relaunch
+    assert_includes relays(card).map { |p| p[:text] }.join, "(comment ##{long})"
+  end
+
+  def test_a_relay_that_was_never_sent_is_relayed_again_and_only_until_it_is
+    card = kb.create(slug: "g/r", title: "x", by: "op", column: "todo")
+    cid = kb.comment(card, body: "before anyone owned it", author: "op", operator: true)
+    assert_equal 201, launch_tl[0]
+    kb.ping_result(relays(card).fetch(0), "failed", error: "gone")
+    relaunch
+    assert_includes relays(card).map { |p| p[:text] }.join, "(comment ##{cid})"
+    kb.ping_result(relays(card).fetch(0), "sent")
+    relaunch
+    assert_empty relays(card)
+  end
 end
