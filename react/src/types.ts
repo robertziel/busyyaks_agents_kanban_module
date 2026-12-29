@@ -245,7 +245,8 @@ export type LaunchResult = {
   lead: string | null; // the lead session it runs under
   adopted: Card[];
   result: Record<string, unknown>;
-  concurrency: Concurrency;
+  concurrency: Concurrency | null; // null: the live list could not be read after the start (sessions_error says why)
+  sessions_error: string | null;
 };
 
 export type SessionDialogInfo = {

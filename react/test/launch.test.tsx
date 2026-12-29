@@ -69,6 +69,7 @@ function fakeApi(d: LaunchesData, refuse?: string): LaunchApi & { calls: unknown
         adopted: [],
         result: { remote_control: "on" },
         concurrency: conc(2),
+        sessions_error: null,
       };
       return Promise.resolve(r);
     },

@@ -404,7 +404,8 @@ module AgentsKanban
     # while the board's lead runs (422 "launch the lead first"), on the lead's launcher; registered (adopting the
     # project's ownerless cards of the type's `takes` columns) before the host starts it; a start that fails ends the
     # registration and releases what it adopted. 201 {session, type, launcher, agent, lead, adopted, result (the
-    # host's), concurrency} — never a lead key · 422 refused · 503 the launcher / sessions port unreachable.
+    # host's), concurrency, sessions_error} — never a lead key; concurrency is nil and sessions_error says why when the
+    # live list cannot be read after the start · 422 refused · 503 the launcher / sessions port unreachable before it.
     def launch(slug, b, by:)
       raise ArgumentError, "Api needs sessions: and launcher: ports to launch" unless @sessions && @launcher
 
@@ -419,8 +420,10 @@ module AgentsKanban
         out = team.start(project: p, type: t.key, by: by, asked_launcher: b["launcher"])
         reg = out[:reg]
         adopted = reg[:adopted].map { |id| @store.card_json(@store.card(id)) }
+        live, err = live_sessions # the session is up: a failed read is said beside the answer, never a refusal
         [201, { session: reg[:session], type: t.key, launcher: reg[:launcher], agent: reg[:agent], lead: reg[:lead],
-                adopted: adopted, result: out[:result], concurrency: @store.concurrency(@sessions.call, grace: @grace), },]
+                adopted: adopted, result: out[:result],
+                concurrency: live && @store.concurrency(live, grace: @grace), sessions_error: err, },]
       end
     rescue Delivery::Refused => e
       [422, { error: e.message }]

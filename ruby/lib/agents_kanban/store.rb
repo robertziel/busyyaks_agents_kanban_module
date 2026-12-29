@@ -2445,8 +2445,11 @@ module AgentsKanban
     # the host's launch path only) it mints a random lead key, stores only its SHA-256 and hands the key to that
     # callable — never in the returned Hash, so no JSON answer, dump or log of a registration can carry it. A lead
     # registered without key_to (kanban_register: a session started by hand) has no key and cannot kanban_spawn.
+    # name_free: the host just gave this name (Team#start only — a session registering itself is alive and may own cards
+    # under it): #settle_namesake_cards first.
     def register_session(session:, project:, type:, by:, launcher: nil, socket: "default", for_cards: nil, lead_id: nil,
-                         from_owner: nil, key_to: nil)
+                         from_owner: nil, key_to: nil, name_free: false,
+                         held_to: nil)
       board!(project)
       t = @config.agent_type(type)
       l = t.registered_launcher!(launcher) # a launch / spawn passes the launcher it resolved; by hand: named or the only one
@@ -2461,6 +2464,7 @@ module AgentsKanban
       agent = @config.agent_name(t, session: s, slug: project)
       now = @clock.call
       adopted = []
+      held = []
       Array(for_cards).each { |cid| (c = card!(cid)) && parked_work!(board_of(c[:project_slug]), c, "spawns for") }
       if t.max_cards && Array(for_cards).size > t.max_cards
         raise Denied, "a #{t.key} session works at most #{t.max_cards} card#{'s' if t.max_cards > 1} at once " \
@@ -2468,6 +2472,11 @@ module AgentsKanban
       end
       key = key_to && @config.lead_type?(t) ? SecureRandom.hex(32) : nil
       @db.transaction do
+        before = name_free ? held_by(s).all : []
+        taken = name_free ? settle_namesake_cards(s, socket.to_s, project, t, spawn: !for_cards.nil?, by: by) : []
+        still = name_free ? held_by(s).select_map(:id) : []
+        held = before.select { |c| still.include?(c[:id]) } # as they were: a failed start gives them back
+        adopted.concat(taken) # first in the list, and counted in the room a capped type has left (room_for)
         id = sessions_t.insert(session: s, socket: socket.to_s, project_slug: project, type_key: t.key, launcher_key: l,
                                agent_name: agent, launched_by: by, launched_at: now, last_seen_at: nil,
                                lead_id: lead&.dig(:id), needs_lead: t.under ? 1 : 0,
@@ -2490,7 +2499,7 @@ module AgentsKanban
           leads = @config.lead_type?(t) # a lead owns what it adopts (routing) and assigns none of it to itself
           room = room_for(s, socket, t)
           by_priority(live(project).where(column: takes, owner_session: nil).order(:column, :position, :id).all).each do |c|
-            break if adopted.size >= room # never past the type's max_cards
+            break if adopted.size - taken.size >= room # never past the type's max_cards
 
             cards.where(id: c[:id]).update(owner_session: s, owner_socket: socket.to_s, owner_missing_since: nil,
                                            assignee: leads ? nil : agent, updated_at: now)
@@ -2502,7 +2511,10 @@ module AgentsKanban
         end
         { id: id, session: s, socket: socket.to_s, type: t.key, launcher: l, agent: agent, project: project,
           adopted: adopted, lead: lead && lead[:session], }.compact
-      end.tap { key_to&.call(key) }
+      end.tap do
+        key_to&.call(key)
+        held_to&.call(held)
+      end
     end
 
     # The lead registration a session of type `t` is registered under: nil for a type that is under none (a lead_id
@@ -2814,6 +2826,31 @@ module AgentsKanban
       end
     end
 
+    # The host's start of this session answered (Team#start): it was up once. From here on a live list without it means
+    # it is gone, however young the registration is (last_seen_at nil = still starting).
+    def session_started(session)
+      sessions_t.where(session: session.to_s, ended_at: nil).update(last_seen_at: @clock.call)
+    end
+
+    # The open registrations a live list may end at once (#end_gone): seen up once, or older than `grace`. Read BEFORE
+    # the live list, so a session that finishes starting between the two reads is never ended by the older list.
+    def endable_sessions(grace:)
+      now = @clock.call
+      sessions_t.where(ended_at: nil).all.select { |r| r[:last_seen_at] || now - r[:launched_at] >= grace }
+    end
+
+    # Ends those of these registrations whose session is not in `live` (GONE) — each once, also with another pass at
+    # work — and tells their leads. → the ended sessions.
+    def end_gone(rows, live)
+      now = @clock.call
+      ended = rows.reject { |r| live.include?(r[:session]) }.select do |r|
+        sessions_t.where(id: r[:id], ended_at: nil).update(ended_at: now, end_reason: GONE) == 1
+      end
+      # after every row is ended: a lead gone in this same pass hears nothing
+      ended.each { |r| tell_lead_session_ended(r, GONE, @config.system_author) }
+      ended.map { |r| r[:session] }
+    end
+
     # Reconcile the registry with the host's LIVE session names: a registered session not in the list is ended as gone
     # — unless it was registered less than `grace` seconds ago (a launch takes a moment to appear). Live ones get
     # last_seen_at. → the ended rows' sessions.
@@ -2822,20 +2859,9 @@ module AgentsKanban
     OPERATOR_STOP = "stopped by the operator"
     def sessions_sync(live, grace:)
       now = @clock.call
-      gone = []
-      ended = []
-      sessions_t.where(ended_at: nil).all.each do |r|
-        if live.include?(r[:session])
-          sessions_t.where(id: r[:id]).update(last_seen_at: now)
-        elsif now - r[:launched_at] >= grace
-          sessions_t.where(id: r[:id]).update(ended_at: now, end_reason: GONE)
-          gone << r[:session]
-          ended << r
-        end
-      end
-      # after every row is ended: a lead gone in this same pass hears nothing
-      ended.each { |r| tell_lead_session_ended(r, GONE, @config.system_author) }
-      gone
+      seen, unseen = sessions_t.where(ended_at: nil).all.partition { |r| live.include?(r[:session]) }
+      sessions_t.where(id: seen.map { |r| r[:id] }).update(last_seen_at: now)
+      end_gone(unseen.select { |r| now - r[:launched_at] >= grace }, live)
     end
 
     # The sessions counted as RUNNING: registered, not ended, and in the live list — or registered within `grace`
@@ -2914,15 +2940,154 @@ module AgentsKanban
 
     # Cards a registration adopted or owns, released because its launch FAILED (the session never came up): owner and
     # assignee cleared, logged — the next registration takes them again.
-    def release_session_cards(session, reason:, by:)
+    def release_session_cards(session, reason:, by:, keep: [])
       now = @clock.call
-      project_cards.where(owner_session: session.to_s, archived_at: nil, on_hold_at: nil).all.each do |c|
+      held_by(session).exclude(Sequel[:id] => keep).all.each do |c|
+        mark_unheard(c[:id], session.to_s, since: last_launch(session.to_s), pending_stays: false)
         cards.where(id: c[:id]).update(owner_session: nil, owner_socket: nil, owner_missing_since: nil, assignee: nil,
                                        updated_at: now)
         log(c[:id], "owner", "owner session #{session} released: #{reason}", who!(by))
         pings_t.where(card_id: c[:id], status: "pending", session: session.to_s)
           .update(status: "failed", error: reason.to_s, done_at: now)
       end
+    end
+
+    # The host's live list (`sessions`), with the registrations it shows as dead ended (#end_gone). The registrations
+    # are read first (#endable_sessions); a port that raises ends nothing.
+    def reconcile(sessions, grace:)
+      endable = endable_sessions(grace: grace)
+      sessions.call.tap { |live| end_gone(endable, live) }
+    end
+
+    # A card whose owner is dead — registered once, no open registration left (see #reconcile), not in `live` — is
+    # released now exactly as the watchdog does it, the operator's comments it never got marked undelivered. An owner the
+    # board never registered is left to the watchdog's grace.
+    def release_dead_owner(card_id, live:)
+      @db.transaction do
+        c = card!(card_id)
+        gone = c[:owner_session]
+        next if gone.nil? || live.include?(gone) || open_session(gone) || c[:archived_at] || c[:on_hold_at]
+
+        b = board_of(c[:project_slug])
+        next unless last_launch(gone) && b.owner_watched_columns.include?(c[:column])
+
+        release_gone_owner(c, b, now: @clock.call)
+      end
+    end
+
+    # A registration whose host start failed: the cards its name held before the launch (`held`,
+    # the rows as they were) stay with the name — those it had taken over (`taken`) go back to their socket, assignee and
+    # missing-since, their pending pings left for the next launch — and only what this attempt adopted is released.
+    def give_back(session, held:, taken:, reason:, by:)
+      @db.transaction do
+        now = @clock.call
+        held.select { |c| taken.include?(c[:id]) }.each do |c|
+          cards.where(id: c[:id], owner_session: session)
+            .update(c.slice(:owner_socket, :assignee, :owner_missing_since).merge(updated_at: now))
+          log(c[:id], "owner", "back with session #{session} as before the launch: #{reason}", who!(by))
+        end
+        release_session_cards(session, reason: reason, by: by, keep: held.map { |c| c[:id] })
+      end
+    end
+
+    # A registration under a name the host says is free (#register_session name_free:): the cards it still owns were the
+    # ended session's. The same type launched again for the same board (not for a card) takes them over where they are;
+    # everything else is released as the watchdog does it. Either way the operator's comments the ended session never got
+    # are relayed to the next owner. In the registration's transaction, before its row. → the ids taken over.
+    def settle_namesake_cards(session, socket, project, t, spawn:, by:)
+      prev = sessions_t.where(session: session).order(Sequel.desc(:id)).first
+      same = !spawn && prev && prev[:project_slug] == project && prev[:type_key] == t.key
+      family = same ? [project, *sub_slugs_of(project)] : []
+      now = @clock.call
+      namesake_cards(session, socket).filter_map do |c, b|
+        kept = family.include?(c[:project_slug])
+        if kept
+          # a pending ping of a card taken over stays: the same name, so it reaches the new session
+          mark_unheard(c[:id], session, since: prev[:launched_at], pending_stays: true)
+          next take_over(c, socket, t, by: by, now: now)
+        end
+
+        release_gone_owner(c, b, now: now)
+        nil
+      end
+    end
+
+    # The open-board cards a session name owns in a column where an owner is watched (a finished card keeps its owner as
+    # history), each with its board. A card with no socket is on the default one.
+    def namesake_cards(session, socket)
+      on = socket == "default" ? [{ owner_socket: nil }, { owner_socket: socket }] : [{ owner_socket: socket }]
+      rows = project_cards.where(owner_session: session, archived_at: nil, on_hold_at: nil).where(Sequel.|(*on))
+      rows = by_priority(rows.order(:id).all)
+      boards = boards_for(rows.map { |c| c[:project_slug] }.uniq)
+      rows.filter_map do |c|
+        b = boards[c[:project_slug]]
+        [c, b] if b.owner_watched_columns.include?(c[:column])
+      end
+    end
+
+    def take_over(c, socket, t, by:, now:)
+      s = c[:owner_session]
+      agent = @config.agent_name(t, session: s, slug: root_slug(c[:project_slug]))
+      cards.where(id: c[:id]).update(owner_socket: socket, owner_missing_since: nil,
+                                     assignee: @config.lead_type?(t) ? nil : agent, updated_at: now)
+      log(c[:id], "owner", "taken over by #{agent} — session #{s} (#{t.key}) registered again", by)
+      relay_undelivered(c[:id])
+      c[:id]
+    end
+
+    # A card's owner session is gone: owner + assignee cleared, watchdog.from → watchdog.to, its pending pings failed,
+    # all logged (#watch_owners after its grace; #settle_namesake_cards at once). In the caller's transaction.
+    def release_gone_owner(c, b, now:)
+      sys = @config.system_author
+      gone = c[:owner_session]
+      mark_unheard(c[:id], gone, since: last_launch(gone), pending_stays: false) # the next owner is relayed them
+      cards.where(id: c[:id]).update(owner_session: nil, owner_socket: nil, owner_missing_since: nil, assignee: nil,
+                                     updated_at: now)
+      unassigned = c[:assignee] ? " #{c[:assignee]}" : ''
+      missing = c[:owner_missing_since] && " (#{now - c[:owner_missing_since]}s)"
+      log(c[:id], "watchdog", "session #{gone} is gone#{missing} — unassigned#{unassigned}", sys)
+      # only the gone session's: the lead's ping about this very card still goes
+      pings_t.where(card_id: c[:id], status: "pending", session: gone)
+        .update(status: "failed", error: "owner session #{gone} is gone", done_at: now)
+      wd = b.watchdog
+      return unless wd && c[:column] == wd.from
+
+      renumber(live(c[:project_slug]).where(column: wd.to).order(:position, :id).select_map(:id) + [c[:id]])
+      cards.where(id: c[:id]).update(column: wd.to)
+      renumber_column(c[:project_slug], wd.from)
+      log(c[:id], "move", "#{b.label(wd.from)} → #{b.label(wd.to)} (no owner)", sys)
+    end
+
+    # When `session` was last registered; nil: the board never registered that name.
+    def last_launch(session) = sessions_t.where(session: session).order(Sequel.desc(:id)).get(:launched_at)
+
+    # The cards a failed start or the free name's settlement may move: owned by `session`, not archived, not on hold.
+    def held_by(session) = project_cards.where(owner_session: session.to_s, archived_at: nil, on_hold_at: nil)
+
+    # The operator's comments on this card held by a ping `session` never got reached nobody: marked so again, for
+    # #relay_undelivered to hand to the next owner — unless a sent ping on the card, to any session, carried it. A failed
+    # ping from before `since` (the ended session's launch) was dealt with by that launch; a pending one counts unless it
+    # stays for the new session.
+    def mark_unheard(card_id, session, since:, pending_stays:)
+      unsent = pings_t.where(card_id: card_id, session: session, status: %w[pending failed]).order(:id).all
+      unsent.reject! do |p|
+        p[:status] == "pending" ? pending_stays : since && p[:done_at] < since
+      end
+      return if unsent.empty?
+
+      heard = pings_t.where(card_id: card_id, status: "sent").all # to any session: a comment is delivered once
+      said = activity_t.where(card_id: card_id, kind: "comment", by_operator: true).all
+      said.select! { |e| unsent.any? { |p| ping_holds?(p, e) } && heard.none? { |p| ping_holds?(p, e) } }
+      ids = said.map { |e| e[:id] }
+      activity_t.where(id: ids).update(undelivered: true)
+    end
+
+    # A comment's or an answer's ping frames the comment as #enqueue_ping clips it; a relay ping names it by its id.
+    def ping_holds?(ping, comment)
+      return false if ping[:done_at] && ping[:done_at] < comment[:created_at] # same words, said after it was sent
+
+      text = ping[:text]
+      text.include?(":\n\n#{clip_ping(comment[:body])}\n\n") || text.include?("(comment ##{comment[:id]})")
     end
 
     # ── session dialogs that are no longer on the screen ──────────────────────────────────────────
@@ -2975,7 +3140,7 @@ module AgentsKanban
       b = board_of(c[:project_slug])
       text = case reason
              when "answer"
-               clip = body.length > PING_BODY ? "#{body[0, PING_BODY]}…" : body
+               clip = clip_ping(body)
                "#{tag} #{author} ANSWERED your question on card ##{c[:id]} \"#{c[:title]}\" (#{c[:project_slug]}):" \
                "\n\n#{clip}\n\n" \
                "The needs_operator flag is cleared; the card stays in #{b.label(c[:column])}. " \
@@ -2987,7 +3152,7 @@ module AgentsKanban
                "it reached nobody until now (your session just became the owner):\n\n#{body[0, 6000]}\n\n" \
                "Read the card with kanban_card id=#{c[:id]}, act on it, and reply with kanban_comment."
              when "comment", OPERATOR_COMMENT
-               clip = body.length > PING_BODY ? "#{body[0, PING_BODY]}…" : body
+               clip = clip_ping(body)
                "#{tag} New comment on card ##{c[:id]} \"#{c[:title]}\" (#{b.label(c[:column])}, #{c[:project_slug]}) " \
                "by #{author}:\n\n#{clip}\n\n" \
                "Read the card with kanban_card id=#{c[:id]}, act on it, and reply with kanban_comment."
@@ -3244,7 +3409,6 @@ module AgentsKanban
         b = boards[c[:project_slug]]
         next unless b.owner_watched_columns.include?(c[:column])
 
-        wd = b.watchdog
         if live.include?(c[:owner_session])
           cards.where(id: c[:id]).update(owner_missing_since: nil) if c[:owner_missing_since]
           next
@@ -3260,19 +3424,7 @@ module AgentsKanban
           reg = open_session(gone)
           sessions_t.where(session: gone, ended_at: nil).update(ended_at: now, end_reason: "gone (watchdog)")
           tell_lead_session_ended(reg, "gone (watchdog)", sys) if reg # before this card loses its owner: it is named
-          cards.where(id: c[:id]).update(owner_session: nil, owner_socket: nil, owner_missing_since: nil, assignee: nil,
-                                         updated_at: now)
-          unassigned = c[:assignee] ? " #{c[:assignee]}" : ''
-          log(c[:id], "watchdog", "session #{gone} is gone (#{now - c[:owner_missing_since]}s) — unassigned#{unassigned}", sys)
-          # only the gone session's: the lead's ping about this very card still goes
-          pings_t.where(card_id: c[:id], status: "pending", session: gone)
-            .update(status: "failed", error: "owner session #{gone} is gone", done_at: now)
-          if wd && c[:column] == wd.from
-            renumber(live(c[:project_slug]).where(column: wd.to).order(:position, :id).select_map(:id) + [c[:id]])
-            cards.where(id: c[:id]).update(column: wd.to)
-            renumber_column(c[:project_slug], wd.from)
-            log(c[:id], "move", "#{b.label(wd.from)} → #{b.label(wd.to)} (no owner)", sys)
-          end
+          release_gone_owner(c, b, now: now)
         end
         released << c[:id]
       end
